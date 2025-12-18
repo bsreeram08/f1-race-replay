@@ -111,12 +111,7 @@ class WeatherComponent(BaseComponent):
                 weather_icon_y = line_y - 12
                 icon_size = 14
                 rect = arcade.XYWH(weather_icon_x, weather_icon_y, icon_size, icon_size)
-                arcade.draw_texture_rect(
-                    rect=rect,
-                    texture=weather_texture,
-                    angle=0,
-                    alpha=255
-                )
+                arcade.draw_texture_rect(weather_texture, rect, alpha=255)
             
             # Draw text
             line_text = f"{label}: {value}"
@@ -145,62 +140,64 @@ class LeaderboardComponent(BaseComponent):
         self.entries = entries
     def draw(self, window):
         leaderboard_y = window.height - 40
-        arcade.Text("Leaderboard", self.x, leaderboard_y, arcade.color.WHITE, 20, bold=True, anchor_x="left", anchor_y="top").draw()
+        padding = 15
+        box_width = self.width
+        box_height = min(window.height - 200, len(self.entries) * self.row_height + 60)
+        
+        center_x = self.x + (box_width / 2)
+        center_y = leaderboard_y - (box_height / 2) + 20
+        
+        # Draw Glass Container
+        GlassPanel.draw(center_x, center_y, box_width, box_height, title="LIVE LEADERBOARD")
         
         # --- NEW HEADER ROW ---
         header_text_color = arcade.color.LIGHT_GRAY
-        header_y = leaderboard_y - 30
-        lap_time_x = self.x + self.width - 120  # Position for Last Lap
-        interval_x = self.x + self.width - 40   # Position for Interval
+        header_y = leaderboard_y - 25
+        lap_time_x = self.x + self.width - 125
+        interval_x = self.x + self.width - 45
 
-        arcade.Text("LAST LAP", lap_time_x, header_y, header_text_color, 10, anchor_x="right", anchor_y="top").draw()
-        arcade.Text("INTERVAL", interval_x, header_y, header_text_color, 10, anchor_x="right", anchor_y="top").draw()
+        arcade.Text("LAST LAP", lap_time_x, header_y, header_text_color, 9, anchor_x="right", anchor_y="center").draw()
+        arcade.Text("INTERVAL", interval_x, header_y, header_text_color, 9, anchor_x="right", anchor_y="center").draw()
         # --- END NEW HEADER ROW ---
 
         self.rects = []
         for i, (code, color, pos, progress_m, last_lap_time_str, interval_str) in enumerate(self.entries):
             current_pos = i + 1
-            top_y = leaderboard_y - 60 - ((current_pos - 1) * self.row_height)
-            bottom_y = top_y - self.row_height
-            left_x = self.x
-            right_x = self.x + self.width
-            self.rects.append((code, left_x, bottom_y, right_x, top_y))
+            row_y = leaderboard_y - 55 - (i * self.row_height)
+            
+            # Skip if out of box
+            if row_y < center_y - (box_height/2) + 10: break
+
+            left_x = self.x + 10
+            right_x = self.x + self.width - 10
+            self.rects.append((code, left_x, row_y - 10, right_x, row_y + 10))
+            
+            # Selection Highlight
             if code == self.selected:
-                rect = arcade.XYWH((left_x + right_x)/2, (top_y + bottom_y)/2, right_x - left_x, top_y - bottom_y)
-                arcade.draw_rect_filled(rect, arcade.color.LIGHT_GRAY)
-                text_color = arcade.color.BLACK
+                arcade.draw_rect_filled(arcade.XYWH(center_x, row_y, box_width - 10, self.row_height - 2), (255, 255, 255, 40))
+                text_color = arcade.color.WHITE
             else:
                 text_color = color
             
-            # POS / DRV Text
-            driver_text = f"{current_pos}. {code}"
+            # Rank
+            arcade.Text(f"{current_pos}", left_x, row_y, text_color, 13, anchor_x="left", anchor_y="center", bold=True).draw()
+            # Code
+            arcade.Text(code, left_x + 30, row_y, text_color, 13, anchor_x="left", anchor_y="center", bold=True).draw()
+
+            # Status OUT
             if pos.get("rel_dist", 0) == 1 or pos.get("dist", 0) == 0:
-                driver_text = f"{current_pos}. {code} OUT"
-            
-            arcade.Text(driver_text, left_x, top_y, text_color, 16, anchor_x="left", anchor_y="top").draw()
+                 arcade.Text("OUT", left_x + 75, row_y, arcade.color.RED, 10, anchor_x="left", anchor_y="center", italic=True).draw()
 
-            # --- NEW: Draw Last Lap Time and Interval ---
-            arcade.Text(last_lap_time_str, lap_time_x, top_y, text_color, 16, anchor_x="right", anchor_y="top").draw()
-            arcade.Text(interval_str, interval_x, top_y, text_color, 16, anchor_x="right", anchor_y="top").draw()
-            # --- END NEW ---
+            # Times
+            arcade.Text(last_lap_time_str, lap_time_x, row_y, text_color, 13, anchor_x="right", anchor_y="center").draw()
+            arcade.Text(interval_str, interval_x, row_y, text_color, 13, anchor_x="right", anchor_y="center").draw()
 
-             # Tyre Icons
-            tyre_texture = self._tyre_textures.get(str(pos.get("tyre", "?")).upper())
+            # Tyre Icon
+            tyre = str(pos.get("tyre", "?")).upper()
+            tyre_texture = self._tyre_textures.get(tyre)
             if tyre_texture:
-                # position tyre icon inside the leaderboard area so it doesn't collide with track
-                tyre_icon_x = left_x + self.width - 10
-                tyre_icon_y = top_y - 12
-                icon_size = 16
-
-                rect = arcade.XYWH(tyre_icon_x, tyre_icon_y, icon_size, icon_size)
-
-                # Draw the textured rect
-                arcade.draw_texture_rect(
-                    rect=rect,
-                    texture=tyre_texture,
-                    angle=0,
-                    alpha=255
-                )
+                icon_x = self.x + self.width - 25
+                arcade.draw_texture_rect(tyre_texture, arcade.XYWH(icon_x, row_y, 14, 14))
 
 
     def on_mouse_press(self, window, x: float, y: float, button: int, modifiers: int):
@@ -758,6 +755,11 @@ class DriverInfoComponent(BaseComponent):
 
         arcade.Text(f"Driver: {code}", left + 10, header_cy,
                     arcade.color.BLACK, 14, anchor_y="center", bold=True).draw()
+        
+        team_name = getattr(window, "driver_teams", {}).get(code, "")
+        if team_name:
+            arcade.Text(team_name, right - 10, header_cy,
+                        arcade.color.BLACK, 10, anchor_x="right", anchor_y="center", italic=True).draw()
 
         header_bottom = top - header_height
         cursor_y = header_bottom - 25
@@ -1346,12 +1348,7 @@ class RaceControlsComponent(BaseComponent):
             rect = arcade.XYWH(x, y, self.button_size, self.button_size)
             self.play_pause_rect = (x - self.button_size//2, y - self.button_size//2,
                                    x + self.button_size//2, y + self.button_size//2)
-            arcade.draw_texture_rect(
-                    rect=rect,
-                    texture=texture,
-                    angle=0,
-                    alpha=255
-                )
+            arcade.draw_texture_rect(texture, rect, alpha=255)
     def _draw_pause_icon(self, x: float, y: float):
         self.draw_hover_effect('play_pause', x, self.center_y)
         if 'pause' in self._control_textures:
@@ -1359,12 +1356,7 @@ class RaceControlsComponent(BaseComponent):
             rect = arcade.XYWH(x, y, self.button_size, self.button_size)
             self.play_pause_rect = (x - self.button_size//2, y - self.button_size//2,
                                    x + self.button_size//2, y + self.button_size//2)
-            arcade.draw_texture_rect(
-                    rect=rect,
-                    texture=texture,
-                    angle=0,
-                    alpha=255
-                )
+            arcade.draw_texture_rect(texture, rect, alpha=255)
     def _draw_forward_icon(self, x: float, y: float):
         self.draw_hover_effect('forward', x, self.center_y)
         if 'rewind' in self._control_textures:
@@ -1372,12 +1364,7 @@ class RaceControlsComponent(BaseComponent):
             rect = arcade.XYWH(x, y, self.button_size, self.button_size)
             self.forward_rect = (x - self.button_size//2, y - self.button_size//2,
                                 x + self.button_size//2, y + self.button_size//2)
-            arcade.draw_texture_rect(
-                    rect=rect,
-                    texture=texture,
-                    angle=180,
-                    alpha=255
-                )
+            arcade.draw_texture_rect(texture, rect, angle=180, alpha=255)
     def _draw_rewind_icon(self, x: float, y: float):
         self.draw_hover_effect('rewind', x, self.center_y)
         if 'rewind' in self._control_textures:
@@ -1385,12 +1372,7 @@ class RaceControlsComponent(BaseComponent):
             rect = arcade.XYWH(x, y, self.button_size, self.button_size)
             self.rewind_rect = (x - self.button_size//2, y - self.button_size//2,
                                x + self.button_size//2, y + self.button_size//2)
-            arcade.draw_texture_rect(
-                    rect=rect,
-                    texture=texture,
-                    angle=0,
-                    alpha=255
-                )
+            arcade.draw_texture_rect(texture, rect, alpha=255)
     def _draw_speed_comp(self, x: float, y: float, speed: float):
         """Draw speed multiplier text."""
         if 'speed+' and 'speed-' in self._control_textures:
@@ -1420,12 +1402,7 @@ class RaceControlsComponent(BaseComponent):
                                        x + button_offset + self.button_size//2, y + self.button_size//2)
             
             # Draw minus button
-            arcade.draw_texture_rect(
-                    rect=rect_minus,
-                    texture=texture_minus,
-                    angle=0,
-                    alpha=255
-                )
+            arcade.draw_texture_rect(texture_minus, rect_minus, alpha=255)
             
             # Draw speed text in center
             if not self._hide_speed_text:
@@ -1435,12 +1412,7 @@ class RaceControlsComponent(BaseComponent):
                             bold=True).draw()
             
             # Draw plus button
-            arcade.draw_texture_rect(
-                    rect=rect_plus,
-                    texture=texture_plus,
-                    angle=0,
-                    alpha=255
-                )
+            arcade.draw_texture_rect(texture_plus, rect_plus, alpha=255)
 
             # Draw hover highlights for speed buttons
             self.draw_hover_effect('speed_increase', rect_plus.center_x, rect_plus.center_y, radius_offset=1, border_width=2)
@@ -1619,6 +1591,7 @@ class RaceInfoComponent(BaseComponent):
         self.track_name: str = ""
         self.year: str = ""
         self.round: str = ""
+        self.track_status: str = "GREEN"
         
         # Visibility toggles for each field
         self._show_panel: bool = True
@@ -1633,6 +1606,10 @@ class RaceInfoComponent(BaseComponent):
         self.track_name = track_name
         self.year = str(year) if year else ""
         self.round = str(round_num) if round_num else ""
+        
+    def set_track_status(self, status: str):
+        """Set the current track status (e.g. GREEN, YELLOW, SAFETY CAR)."""
+        self.track_status = status
         
     def toggle_panel(self) -> bool:
         """Toggle the entire panel visibility."""
@@ -1660,57 +1637,34 @@ class RaceInfoComponent(BaseComponent):
         return self._show_round
         
     def draw(self, window):
-        """Render the race information."""
+        """Render the race information using a modern glass panel."""
         if not self._show_panel:
             return
             
-        # Collect visible fields
         visible_fields = []
-        
-        if self._show_country and self.country:
-            visible_fields.append(("Country", self.country))
-        if self._show_track and self.track_name:
-            visible_fields.append(("Track", self.track_name))
-        if self._show_year and self.year:
-            visible_fields.append(("Year", self.year))
-        if self._show_round and self.round:
-            visible_fields.append(("Round", self.round))
+        if self._show_country and self.country: visible_fields.append(("Country", self.country))
+        if self._show_track and self.track_name: visible_fields.append(("Track", self.track_name))
+        if self._show_year and self.year: visible_fields.append(("Year", self.year))
+        if self.track_status and self.track_status != "GREEN": visible_fields.append(("Status", self.track_status))
+        if self._show_round and self.round: visible_fields.append(("Round", self.round))
             
-        if not visible_fields:
-            return
+        if not visible_fields: return
 
-        # Draw the panel background
         line_height = 22
         padding = 12
-        box_width = 280
-        box_height = len(visible_fields) * line_height + padding * 2
+        box_width = 300
+        box_height = len(visible_fields) * line_height + 40
         
-        # Position in top-right corner with minimum spacing
-        spacing_from_right = max(20, self.right_margin + 20)
-        left = window.width - spacing_from_right - box_width
-        top = window.height - self.top_offset
-        bottom = top - box_height
+        spacing_from_right = self.right_margin + 20
+        center_x = window.width - spacing_from_right - (box_width / 2)
+        center_y = window.height - self.top_offset - (box_height / 2)
         
-        center_x = (left + window.width - spacing_from_right) / 2
-        center_y = (top + bottom) / 2
+        GlassPanel.draw(center_x, center_y, box_width, box_height, title="SESSION INFO")
         
-        # Draw background box
-        bg_rect = arcade.XYWH(center_x, center_y, box_width, box_height)
-        arcade.draw_rect_filled(bg_rect, (0, 0, 0, 200))
-        arcade.draw_rect_outline(bg_rect, (100, 100, 100), 2)
-        
-        # Draw each visible field
-        cursor_y = top - padding - 11 # Start from top, accounting for text anchor
-        
+        cursor_y = center_y + (box_height / 2) - 45
         for label, value in visible_fields:
-            # Draw label and value on the same line
-            text_x = left + padding
-            arcade.Text(
-                f"{label}: {value}",
-                text_x, cursor_y,
-                arcade.color.WHITE, 14,
-                anchor_y="center"
-            ).draw()
+            arcade.Text(f"{label}:", center_x - (box_width/2) + 15, cursor_y, arcade.color.LIGHT_GRAY, 11, anchor_x="left", anchor_y="center").draw()
+            arcade.Text(str(value), center_x + (box_width/2) - 15, cursor_y, arcade.color.WHITE, 12, bold=True, anchor_x="right", anchor_y="center").draw()
             cursor_y -= line_height
 
 def build_track_from_example_lap(example_lap, track_width=200):
@@ -1746,42 +1700,79 @@ def build_track_from_example_lap(example_lap, track_width=200):
 
 # Plot DRS Zones along the track sides to show DRS Zones on the track
 def plotDRSzones(example_lap):
-   x_val = example_lap["X"]
-   y_val = example_lap["Y"]
-   drs_zones = []
-   drs_start = None
-   
-   for i, val in enumerate(example_lap["DRS"]):
-       if val in [10, 12, 14]:
-           if drs_start is None:
-               drs_start = i
-       else:
-           if drs_start is not None:
-               drs_end = i - 1
-               zone = {
-                   "start": {"x": x_val.iloc[drs_start], "y": y_val.iloc[drs_start], "index": drs_start},
-                   "end": {"x": x_val.iloc[drs_end], "y": y_val.iloc[drs_end], "index": drs_end}
-               }
-               drs_zones.append(zone)
-               drs_start = None
-   
-   # Handle case where DRS zone extends to end of lap
-   if drs_start is not None:
-       drs_end = len(example_lap["DRS"]) - 1
-       zone = {
-           "start": {"x": x_val.iloc[drs_start], "y": y_val.iloc[drs_start], "index": drs_start},
-           "end": {"x": x_val.iloc[drs_end], "y": y_val.iloc[drs_end], "index": drs_end}
-       }
-       drs_zones.append(zone)
-   
-   return drs_zones
+    if "DRS" not in example_lap:
+        return []
+        
+    x_val = example_lap["X"]
+    y_val = example_lap["Y"]
+    drs_zones = []
+    drs_start = None
+    
+    # 8 = DRS available, 10/12/14 = DRS active
+    # By including 8, we catch the whole zone where DRS is permitted
+    for i, val in enumerate(example_lap["DRS"]):
+        if val in [8, 10, 12, 14]:
+            if drs_start is None:
+                drs_start = i
+        else:
+            if drs_start is not None:
+                drs_end = i - 1
+                zone = {
+                    "start": {"x": x_val.iloc[drs_start], "y": y_val.iloc[drs_start], "index": drs_start},
+                    "end": {"x": x_val.iloc[drs_end], "y": y_val.iloc[drs_end], "index": drs_end}
+                }
+                drs_zones.append(zone)
+                drs_start = None
+    
+    if drs_start is not None:
+        drs_end = len(example_lap["DRS"]) - 1
+        zone = {
+            "start": {"x": x_val.iloc[drs_start], "y": y_val.iloc[drs_start], "index": drs_start},
+            "end": {"x": x_val.iloc[drs_end], "y": y_val.iloc[drs_end], "index": drs_end}
+        }
+        drs_zones.append(zone)
+    
+    return drs_zones
+
+class GlassPanel:
+    """A utility class to draw modern glassmorphism panels."""
+    @staticmethod
+    def draw(x, y, width, height, title=None, color=(30, 30, 30, 180), border_color=(255, 255, 255, 60)):
+        # Draw shadow
+        arcade.draw_rect_filled(arcade.XYWH(x + 4, y - 4, width, height), (0, 0, 0, 50))
+        # Draw background
+        arcade.draw_rect_filled(arcade.XYWH(x, y, width, height), color)
+        # Draw highlight border
+        arcade.draw_rect_outline(arcade.XYWH(x, y, width, height), border_color, 1)
+        
+        if title:
+            # Draw header bar
+            header_height = 24
+            header_y = y + (height / 2) - (header_height / 2)
+            arcade.draw_rect_filled(arcade.XYWH(x, header_y, width, header_height), (255, 255, 255, 20))
+            arcade.Text(title, x - (width/2) + 10, header_y, arcade.color.WHITE, 11, bold=True, anchor_x="left", anchor_y="center").draw()
 class RaceControlComponent(BaseComponent):
-    def __init__(self, width=400, height=130, margin=20):
+    def __init__(self, width=400, height=200, margin=20):
         self.width = width
         self.height = height
         self.margin = margin
+        self.visible = False # Start hidden as requested (button to open)
 
     def draw(self, window):
+        # Coordinates for toggle button (Bottom Right)
+        btn_w, btn_h = 100, 35
+        btn_x = window.width - self.margin - btn_w/2
+        btn_y = self.margin + btn_h/2
+        
+        # Draw Toggle Button
+        btn_color = (0, 100, 200, 200) if not self.visible else (200, 50, 50, 200)
+        arcade.draw_rect_filled(arcade.XYWH(btn_x, btn_y, btn_w, btn_h), btn_color)
+        arcade.draw_rect_outline(arcade.XYWH(btn_x, btn_y, btn_w, btn_h), arcade.color.WHITE, 1)
+        arcade.Text("MESSAGES", btn_x, btn_y, arcade.color.WHITE, 10, bold=True, anchor_x="center", anchor_y="center").draw()
+
+        if not self.visible:
+            return
+
         # didn't draw without data
         if not hasattr(window, 'race_control_messages') or not window.race_control_messages:
             return
@@ -1789,21 +1780,12 @@ class RaceControlComponent(BaseComponent):
         idx = min(int(window.frame_index), window.n_frames - 1)
         current_time = window.frames[idx]["t"]
 
-        # [coordinate] Bottom Right
+        # [coordinate] Bottom Right (above button)
         rc_x_center = window.width - self.margin - (self.width / 2)
-        rc_y_center = self.margin + (self.height / 2)
+        rc_y_center = self.margin + btn_h + self.margin + (self.height / 2)
 
-        # background
-        rc_rect = arcade.XYWH(rc_x_center, rc_y_center, self.width, self.height)
-        arcade.draw_rect_filled(rc_rect, (0, 0, 0, 180))
-        arcade.draw_rect_outline(rc_rect, arcade.color.WHITE, 1)
-
-        # header
-        arcade.Text("Race Control",
-                    rc_x_center, rc_y_center + self.height / 2 - 10,
-                    arcade.color.ORANGE, 12, bold=True,
-                    anchor_x="center", anchor_y="top").draw()
-
+        # Glass background
+        GlassPanel.draw(rc_x_center, rc_y_center, self.width, self.height, title="RACE CONTROL LOG")
         # filtering messages & aligning
         valid_msgs = [m for m in window.race_control_messages if m['time'] <= current_time]
         valid_msgs.sort(key=lambda x: x['time'], reverse=True)
@@ -1842,5 +1824,102 @@ class RaceControlComponent(BaseComponent):
             arcade.Text(full_text, rc_x_center - (self.width / 2) + 10, draw_y,
                         text_color, 11, anchor_x="left", anchor_y="top").draw()
 
-    def on_resize(self, window):
-        pass
+    def on_mouse_press(self, window, x: float, y: float, button: int, modifiers: int) -> bool:
+        btn_w, btn_h = 100, 35
+        btn_x = window.width - self.margin - btn_w/2
+        btn_y = self.margin + btn_h/2
+        
+        if btn_x - btn_w/2 <= x <= btn_x + btn_w/2 and btn_y - btn_h/2 <= y <= btn_y + btn_h/2:
+            self.visible = not self.visible
+            return True
+        return False
+
+class ModernHUD:
+    @staticmethod
+    def draw(window, lap, total_laps, time_s, playback_speed, track_status="1"):
+        width, height = 320, 110
+        x = 20 + width/2
+        y = window.height - 20 - height/2
+        
+        # Determine flag color for background accent
+        # 1=Green, 2=Yellow, 4=SC, 5=Red, 6=VSC, 7=Last Lap
+        flag_colors = {
+            "2": (255, 255, 0, 40),   # Yellow
+            "4": (255, 128, 0, 40),   # SC (Orange)
+            "5": (255, 0, 0, 60),     # Red
+            "6": (255, 100, 0, 40),   # VSC
+        }
+        bg_accent = flag_colors.get(track_status, (255, 255, 255, 10))
+        
+        # Transparent panel
+        GlassPanel.draw(x, y, width, height, title="REPLAY DATA", color=(30, 30, 30, 200), border_color=bg_accent[:3] + (100,))
+        
+        # Time formatting
+        minutes = int(time_s // 60)
+        seconds = int(time_s % 60)
+        time_str = f"{minutes:02}:{seconds:02}"
+
+        inner_x = x - width/2 + 20
+        arcade.Text(f"LAP {lap}", inner_x, y + 15, arcade.color.WHITE, 24, bold=True, anchor_x="left", anchor_y="center").draw()
+        if total_laps:
+            arcade.Text(f"/ {total_laps}", inner_x + 95, y + 13, arcade.color.LIGHT_GRAY, 14, anchor_x="left", anchor_y="center").draw()
+            
+        arcade.Text(time_str, inner_x, y - 20, arcade.color.ORANGE, 18, font_name="Kenney Future", anchor_x="left", anchor_y="center").draw()
+        arcade.Text(f"{playback_speed:.1f}x", x + width/2 - 20, y - 20, arcade.color.LIGHT_GRAY, 12, anchor_x="right", anchor_y="center").draw()
+
+        # Status Label
+        status_map = {"2": "YELLOW FLAG", "4": "SAFETY CAR", "5": "RED FLAG", "6": "VSC"}
+        if track_status in status_map:
+            arcade.Text(status_map[track_status], x, y - height/2 + 10, bg_accent[:3], 10, bold=True, anchor_x="center").draw()
+
+class ControlHelpOverlay(BaseComponent):
+    def __init__(self):
+        self.visible = False
+        
+    def draw(self, window):
+        if not self.visible:
+            # Draw a subtle "HELP" trigger button at bottom left
+            arcade.draw_rect_filled(arcade.XYWH(60, 40, 80, 40), (255, 255, 255, 30))
+            arcade.draw_rect_outline(arcade.XYWH(60, 40, 80, 40), (255, 255, 255, 100), 1)
+            arcade.Text("[?] HELP", 60, 40, arcade.color.WHITE, 12, bold=True, anchor_x="center", anchor_y="center").draw()
+            return
+
+        # Full Screen Dim
+        arcade.draw_rect_filled(arcade.XYWH(window.width/2, window.height/2, window.width, window.height), (0, 0, 0, 200))
+        
+        # Central Menu
+        menu_w, menu_h = 700, 500
+        cx, cy = window.width/2, window.height/2
+        GlassPanel.draw(cx, cy, menu_w, menu_h, title="CONTROLS & SHORTCUTS")
+        
+        controls = [
+            ("SPACE", "Play / Pause Replay"),
+            ("LEFT / RIGHT", "Rewind / Fast Forward (10 frames)"),
+            ("UP / DOWN", "Increase / Decrease Playback Speed"),
+            ("1 / 2 / 3 / 4", "Set Speed to 0.5x, 1x, 2x, 4x"),
+            ("R", "Restart Session from Frame 0"),
+            ("D", "Toggle DRS Zones on Map"),
+            ("B", "Toggle Bottom Progress Bar"),
+            ("I", "Toggle Session Info Panel"),
+            ("C / T / Y / N", "Toggle Country / Track / Year / Round info"),
+            ("CLICK ON TRACK", "Select Driver to follow"),
+            ("CLICK LEADERBOARD", "Highlight specific driver")
+        ]
+        
+        start_y = cy + (menu_h/2) - 80
+        for i, (key, action) in enumerate(controls):
+            arcade.Text(key, cx - 300, start_y - i*30, arcade.color.ORANGE, 13, bold=True, anchor_x="left").draw()
+            arcade.Text(action, cx - 100, start_y - i*30, arcade.color.WHITE, 13, anchor_x="left").draw()
+            
+        arcade.Text("Press [H] or Click anywhere to close", cx, cy - (menu_h/2) + 30, arcade.color.LIGHT_GRAY, 11, italic=True, anchor_x="center").draw()
+
+    def on_mouse_press(self, window, x: float, y: float, button: int, modifiers: int) -> bool:
+        # Trigger button area
+        if not self.visible:
+            if 20 <= x <= 100 and 20 <= y <= 60:
+                self.visible = True
+                return True
+        else:
+            self.visible = False # Close on click anywhere
+            return True
+        return False

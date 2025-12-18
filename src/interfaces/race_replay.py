@@ -1,8 +1,9 @@
 import os
+import time
 import arcade
 import threading
 import numpy as np
-from src.f1_data import FPS, get_race_telemetry
+from src.f1_data import FPS, get_race_telemetry, get_driver_teams
 from src.ui_components import (
     LeaderboardComponent, 
     WeatherComponent, 
@@ -12,6 +13,8 @@ from src.ui_components import (
     RaceInfoComponent,
     RaceControlsComponent,
     RaceControlComponent,
+    ModernHUD,
+    ControlHelpOverlay,
     extract_race_events,
     build_track_from_example_lap
 )
@@ -41,7 +44,26 @@ class F1RaceReplayWindow(arcade.Window):
         self.paused = False
         self.total_laps = total_laps
         self.race_control_messages = []
+        self.driver_teams = get_driver_teams(session) if session else {}
         self.has_weather = any("weather" in frame for frame in frames) if frames else False
+        
+        # Loading screen state
+        self.loading_start_time = time.time()
+        self.loading_messages = [
+            "Warming up the Pirelli tyres...",
+            "Checking DRS activation zones...",
+            "Bono, my tyres are loading!",
+            "Calibrating MGU-K and MGU-H...",
+            "Calculating aerodynamic drag...",
+            "Consulting with Adrian Newey...",
+            "Optimizing pit stop strategy...",
+            "Fueling the car for the race distance...",
+            "Waiting for the five red lights...",
+            "Box box, box box!"
+        ]
+        self.loading_text_obj = None
+        self.loading_subtext_obj = None
+        self.loading_bar_progress = 0.0
 
         # Rotation (degrees) to apply to the whole circuit around its centre
         self.circuit_rotation = circuit_rotation
@@ -58,16 +80,17 @@ class F1RaceReplayWindow(arcade.Window):
         self.weather_comp = WeatherComponent(left=20, top_offset=170)
         self.legend_comp = LegendComponent(x=max(12, self.left_ui_margin - 320))
         self.driver_info_comp = DriverInfoComponent(left=20, width=300)
+        self.help_overlay = ControlHelpOverlay()
         self.race_control_comp = RaceControlComponent(width=400, height=130, margin=20)
         
         # Race info component
         self.race_info_comp = RaceInfoComponent(right_margin=self.right_ui_margin, top_offset=40)
         if self.session:
             # Extract race information from session
-            country = self.session.event.get('Country', self.session.event.get('Location', ''))
-            track_name = self.session.event.get('EventName', '')
-            year = self.session.event.get('EventDate', '').year if hasattr(self.session.event.get('EventDate', ''), 'year') else ''
-            round_num = self.session.event.get('RoundNumber', '')
+            country = self.session.event.Country
+            track_name = self.session.event.EventName
+            year = self.session.event.EventDate.year
+            round_num = self.session.event.RoundNumber
             self.race_info_comp.set_race_info(country=country, track_name=track_name, year=str(year), round_num=str(round_num))
         
         # Progress bar component with race event markers
@@ -163,6 +186,7 @@ class F1RaceReplayWindow(arcade.Window):
             self.total_laps = data.get("total_laps", self.total_laps)
             self.has_weather = any("weather" in frame for frame in self.frames)
             self._init_data_dependent_components()
+            self.loading_bar_progress = 1.0
             self.loading = False
             print("Background load complete.")
         except Exception as e:
@@ -275,7 +299,7 @@ class F1RaceReplayWindow(arcade.Window):
         self.update_scaling(width, height)
         # notify components
         self.leaderboard_comp.x = max(20, self.width - self.right_ui_margin + 12)
-        for c in (self.leaderboard_comp, self.weather_comp, self.legend_comp, self.driver_info_comp, self.progress_bar_comp, self.race_info_comp, self.race_controls_comp, self.race_control_comp):
+        for c in (self.leaderboard_comp, self.weather_comp, self.legend_comp, self.driver_info_comp, self.progress_bar_comp, self.race_info_comp, self.race_controls_comp, self.race_control_comp, self.help_overlay):
             c.on_resize(self)
 
     def world_to_screen(self, x, y):
@@ -317,11 +341,7 @@ class F1RaceReplayWindow(arcade.Window):
             )
 
         if self.loading:
-            arcade.Text("Loading Race Data...", self.width/2, self.height/2, 
-                        arcade.color.WHITE, 30, anchor_x="center", anchor_y="center").draw()
-            arcade.Text("This may take a moment while FastF1 fetches telemetry.", 
-                        self.width/2, self.height/2 - 50, 
-                        arcade.color.LIGHT_GRAY, 18, anchor_x="center", anchor_y="center").draw()
+            self._draw_loading_screen()
             return
 
         if self.error_message:
@@ -394,23 +414,60 @@ class F1RaceReplayWindow(arcade.Window):
                     arcade.draw_line_strip(drs_outer_points, drs_color, 6)
 
         # 3. Draw Cars
-        frame = self.frames[idx]
         for code, pos in frame["drivers"].items():
             sx, sy = self.world_to_screen(pos["x"], pos["y"])
             color = self.driver_colors.get(code, arcade.color.WHITE)
-            arcade.draw_circle_filled(sx, sy, 6, color)
-            # Add driver abbreviation text
+            
             if self.selected_driver == code:
-                arcade.draw_text(
-                    code,
-                    sx,
-                    sy + 20,  # Position text above the dot
-                    arcade.color.WHITE,
-                    font_size=10,
-                    anchor_x="center",
-                    anchor_y="center"
+                # Highlight selected driver with a larger circle
+                circle_radius = 10
+                arcade.draw_circle_filled(sx, sy, circle_radius, color)
+                
+                # Add a high-visibility text label with background
+                label_text = arcade.Text(code, sx, sy + 25, color, 14, bold=True, anchor_x="center", anchor_y="center")
+                
+                # Draw label background
+                bg_color = (
+                    min(255, color[0] + 50), 
+                    min(255, color[1] + 50), 
+                    min(255, color[2] + 50), 
+                    180                  
                 )
+                
+                # Measure text for background box
+                # (Simple approximation as arcade.Text doesn't expose easy width/height before draw in some versions)
+                label_w = 40
+                label_h = 20
+                arcade.draw_rect_filled(arcade.XYWH(sx, sy + 25, label_w, label_h), bg_color)
+                arcade.draw_rect_outline(arcade.XYWH(sx, sy + 25, label_w, label_h), arcade.color.BLACK, 1)
+                
+                label_text.draw()
+            else:
+                arcade.draw_circle_filled(sx, sy, 6, color)
+                # Small abbreviation for non-selected drivers for accessibility (merged from PR #70)
+                if getattr(self, "show_abbreviations", True):
+                    arcade.Text(
+                        code,
+                        sx,
+                        sy + 12,
+                        arcade.color.WHITE,
+                        font_size=8,
+                        anchor_x="center",
+                        anchor_y="center"
+                    ).draw()
+        # 3. Draw Modern HUD (Lap, Time, Speed)
+        lap_display = int(frame.get("lap", 1))
+        # Ensure lap is within bounds for display
+        if self.total_laps:
+            lap_display = min(lap_display, self.total_laps)
         
+        ModernHUD.draw(self, 
+                       lap=lap_display, 
+                       total_laps=self.total_laps, 
+                       time_s=current_time, 
+                       playback_speed=self.playback_speed,
+                       track_status=current_track_status)
+
         # --- UI ELEMENTS (Dynamic Positioning) ---
         
         # Determine Leader info using projected along-track distance (more robust than dist)
@@ -438,48 +495,6 @@ class F1RaceReplayWindow(arcade.Window):
         else:
             leader_code = None
             leader_lap = 1
-
-        # Time Calculation
-        t = frame["t"]
-        hours = int(t // 3600)
-        minutes = int((t % 3600) // 60)
-        seconds = int(t % 60)
-        time_str = f"{hours:02}:{minutes:02}:{seconds:02}"
-
-        # Format Lap String 
-        lap_str = f"Lap: {leader_lap}"
-        if self.total_laps is not None:
-            lap_str += f"/{self.total_laps}"
-
-        # Draw HUD - Top Left                         
-        arcade.Text(lap_str,
-                          20, self.height - 40, 
-                          arcade.color.WHITE, 24, anchor_y="top").draw()
-        
-        arcade.Text(f"Race Time: {time_str} (x{self.playback_speed})", 
-                         20, self.height - 80, 
-                         arcade.color.WHITE, 20, anchor_y="top").draw()
-        
-        if current_track_status == "2":
-            status_text = "YELLOW FLAG"
-            arcade.Text(status_text, 
-                             20, self.height - 120,
-                             arcade.color.YELLOW, 24, bold=True, anchor_y="top").draw()
-        elif current_track_status == "5":
-            status_text = "RED FLAG"
-            arcade.Text(status_text, 
-                             20, self.height - 120, 
-                             arcade.color.RED, 24, bold=True, anchor_y="top").draw()
-        elif current_track_status == "6":
-            status_text = "VIRTUAL SAFETY CAR"
-            arcade.Text(status_text, 
-                             20, self.height - 120, 
-                             arcade.color.ORANGE, 24, bold=True, anchor_y="top").draw()
-        elif current_track_status == "4":
-            status_text = "SAFETY CAR"
-            arcade.Text(status_text, 
-                             20, self.height - 120, 
-                             arcade.color.BROWN, 24, bold=True, anchor_y="top").draw()
 
         # Weather component (set info then draw)
         weather_info = frame.get("weather") if frame else None
@@ -510,65 +525,11 @@ class F1RaceReplayWindow(arcade.Window):
         # Race Control Component
         self.race_control_comp.draw(self)
         
-        # Controls Legend - Bottom Left (keeps small offset from left UI edge)
-        legend_x = max(12, self.left_ui_margin - 320) if hasattr(self, "left_ui_margin") else 20
-        legend_y = 180 # Height of legend block
-        legend_icons = self.legend_comp._control_icons_textures # icons
-        legend_lines = [
-            ("Controls:"),
-            ("[SPACE]  Pause/Resume"),
-            ("Rewind / FastForward", ("[", "/", "]"),("arrow-left", "arrow-right")), # text, brackets, icons
-            ("Speed +/- (0.5x, 1x, 2x, 4x)", ("[", "/", "]"), ("arrow-up", "arrow-down")), # text, brackets, icons
-            ("[R]       Restart"),
-            ("[D]       Toggle DRS Zones"),
-            ("[B]       Toggle Progress Bar"),
-            ("[I]       Toggle Race Info"),
-            ("[C/T/Y/N] Toggle Country/Track/Year/rouNd"),
-        ]
-        
-        for i, lines in enumerate(legend_lines):
-            line = lines[0] if isinstance(lines, tuple) else lines # main text
-            brackets = lines[1] if isinstance(lines, tuple) and len(lines) > 2 else None # brackets only if icons exist
-            icon_keys = lines[2] if isinstance(lines, tuple) and len(lines) > 2 else None # icon keys
-        
-            icon_size = 14
-            # Draw icons if any
-            if icon_keys:
-                control_icon_x = legend_x + 12
-                for key in icon_keys:
-                    icon_texture = legend_icons.get(key)
-                    if icon_texture:
-                        control_icon_y = legend_y - (i * 25) + 5 # slight vertical offset
-                        rect = arcade.XYWH(control_icon_x, control_icon_y, icon_size, icon_size)
-                        arcade.draw_texture_rect(
-                            rect = rect,
-                            texture = icon_texture,
-                            angle = 0,
-                            alpha = 255
-                        )
-                        control_icon_x += icon_size + 6  # spacing between icons  
-            # Draw brackets if any              
-            if brackets:
-                for j in range(len(brackets)):
-                    arcade.Text(
-                        brackets[j],
-                        legend_x + (j * (icon_size + 5)),
-                        legend_y - (i * 25),
-                        arcade.color.LIGHT_GRAY if i > 0 else arcade.color.WHITE,
-                        14,
-                    ).draw()
-            # Draw the text line
-            arcade.Text(
-                line,
-                legend_x + (60 if icon_keys else 0),
-                legend_y - (i * 25),
-                arcade.color.LIGHT_GRAY if i > 0 else arcade.color.WHITE,
-                14,
-                bold=(i == 0)
-            ).draw()
-        
         # Selected driver info component
         self.driver_info_comp.draw(self)
+        
+        # Help Button and Overlay
+        self.help_overlay.draw(self)
         
         # Race Progress Bar with event markers (DNF, flags, leader changes)
         self.progress_bar_comp.draw(self)
@@ -580,10 +541,16 @@ class F1RaceReplayWindow(arcade.Window):
         self.progress_bar_comp.draw_overlays(self)
                     
     def on_update(self, delta_time: float):
+        if self.loading:
+            # Update fake progress bar for visual feedback
+            self.loading_bar_progress = min(0.95, self.loading_bar_progress + delta_time * 0.05)
+            return
+
         # Update race controls component (for flash animations)
         self.race_controls_comp.on_update(delta_time)
         if self.paused:
             return
+            
         self.frame_index += delta_time * FPS * self.playback_speed
         if self.frame_index >= self.n_frames:
             self.frame_index = float(self.n_frames - 1)
@@ -634,18 +601,84 @@ class F1RaceReplayWindow(arcade.Window):
             self.race_info_comp.toggle_year() # toggle year
         elif symbol == arcade.key.N:
             self.race_info_comp.toggle_round() # toggle round number
+        elif symbol == arcade.key.H:
+            self.help_overlay.visible = not self.help_overlay.visible
 
     def on_mouse_press(self, x: float, y: float, button: int, modifiers: int):
+        if self.loading or not self.frames:
+            return
+            
+        # Handle help overlay first
+        if self.help_overlay.on_mouse_press(self, x, y, button, modifiers):
+            return
+
         # forward to components; stop at first that handled it
+        if self.race_control_comp.on_mouse_press(self, x, y, button, modifiers):
+            return
+            
         if self.race_controls_comp.on_mouse_press(self, x, y, button, modifiers):
             return
         if self.progress_bar_comp.on_mouse_press(self, x, y, button, modifiers):
             return
         if self.leaderboard_comp.on_mouse_press(self, x, y, button, modifiers):
             return
-        # default: clear selection if clicked elsewhere
-        self.selected_driver = None
         
+        # Default: check if any driver was clicked on the racetrack
+        idx = min(int(self.frame_index), self.n_frames - 1)
+        frame = self.frames[idx]
+        
+        best_dist = 20.0  # Click radius in pixels
+        best_code = None
+        
+        for code, pos in frame["drivers"].items():
+            sx, sy = self.world_to_screen(pos["x"], pos["y"])
+            dist = ((sx - x)**2 + (sy - y)**2)**0.5 # Using **0.5 instead of np.sqrt for no numpy dependency
+            if dist < best_dist:
+                best_dist = dist
+                best_code = code
+        
+        self.selected_driver = best_code
+        self.leaderboard_comp.selected = best_code
+        
+    def _draw_loading_screen(self):
+        """Draw an enhanced, interactive loading screen."""
+        elapsed = time.time() - self.loading_start_time
+        msg_idx = int(elapsed // 2.5) % len(self.loading_messages)
+        current_msg = self.loading_messages[msg_idx]
+
+        # Draw a semi-transparent overlay
+        arcade.draw_rect_filled(arcade.XYWH(self.width/2, self.height/2, self.width, self.height), (0, 0, 0, 150))
+        
+        # Draw Logo/Title
+        arcade.Text("F1 RACE REPLAY", self.width/2, self.height/2 + 100, 
+                    arcade.color.RED, 40, bold=True, anchor_x="center", font_name="Kenney Future").draw()
+        
+        # Loading message
+        arcade.Text(current_msg, self.width/2, self.height/2, 
+                    arcade.color.WHITE, 20, anchor_x="center").draw()
+        
+        # Progress bar
+        bar_width = 400
+        bar_height = 10
+        bar_x = self.width/2
+        bar_y = self.height/2 - 50
+        
+        # Background bar
+        arcade.draw_rect_filled(arcade.XYWH(bar_x, bar_y, bar_width, bar_height), (50, 50, 50))
+        # Foreground bar (progress)
+        arcade.draw_rect_filled(arcade.XYWH(bar_x - (bar_width/2) + (bar_width * self.loading_bar_progress / 2), 
+                                           bar_y, bar_width * self.loading_bar_progress, bar_height), 
+                                arcade.color.RED)
+        
+        # Animated dot
+        dot_x = bar_x - (bar_width/2) + (bar_width * self.loading_bar_progress)
+        arcade.draw_circle_filled(dot_x, bar_y, 8, arcade.color.WHITE)
+        
+        # Subtext
+        arcade.Text("Telemetry data is being processed in the background...", 
+                    self.width/2, self.height/2 - 100, 
+                    arcade.color.LIGHT_GRAY, 14, anchor_x="center").draw()
+
     def on_mouse_motion(self, x: float, y: float, dx: float, dy: float):
         """Handle mouse motion for hover effects on progress bar and controls."""
         self.progress_bar_comp.on_mouse_motion(self, x, y, dx, dy)

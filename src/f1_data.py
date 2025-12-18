@@ -347,6 +347,15 @@ def get_driver_colors(session):
         rgb_colors[driver] = rgb
     return rgb_colors
 
+def get_driver_teams(session):
+    team_mapping = {}
+    for driver_i in session.drivers:
+        driver = session.get_driver(driver_i)
+        driver_abbre = driver["Abbreviation"]
+        team_name = driver["TeamName"]
+        team_mapping[driver_abbre] = team_name
+    return team_mapping
+
 def get_circuit_rotation(session):
     circuit = session.get_circuit_info()
     return circuit.rotation
