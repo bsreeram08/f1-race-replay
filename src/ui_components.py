@@ -123,10 +123,10 @@ class WeatherComponent(BaseComponent):
             arcade.Text(line_text, self.left + 38, line_y, arcade.color.LIGHT_GRAY, 12, anchor_y="top").draw()
 
 class LeaderboardComponent(BaseComponent):
-    def __init__(self, x: int, right_margin: int = 260, width: int = 240):
+    def __init__(self, x: int, right_margin: int = 260, width: int = 400):
         self.x = x
         self.width = width
-        self.entries = []  # list of tuples (code, color, pos, progress_m)
+        self.entries = []  # list of tuples (code, color, pos, progress_m, last_lap_time_str, interval_str)
         self.rects = []    # clickable rects per entry
         self.selected = None
         self.row_height = 25
@@ -140,16 +140,27 @@ class LeaderboardComponent(BaseComponent):
                     texture_path = os.path.join(tyres_folder, filename)
                     self._tyre_textures[texture_name] = arcade.load_texture(texture_path)
 
-    def set_entries(self, entries: List[Tuple[str, Tuple[int,int,int], dict, float]]):
+    def set_entries(self, entries: List[Tuple[str, Tuple[int,int,int], dict, float, str, str]]):
         # entries sorted as expected
         self.entries = entries
     def draw(self, window):
         leaderboard_y = window.height - 40
         arcade.Text("Leaderboard", self.x, leaderboard_y, arcade.color.WHITE, 20, bold=True, anchor_x="left", anchor_y="top").draw()
+        
+        # --- NEW HEADER ROW ---
+        header_text_color = arcade.color.LIGHT_GRAY
+        header_y = leaderboard_y - 30
+        lap_time_x = self.x + self.width - 120  # Position for Last Lap
+        interval_x = self.x + self.width - 40   # Position for Interval
+
+        arcade.Text("LAST LAP", lap_time_x, header_y, header_text_color, 10, anchor_x="right", anchor_y="top").draw()
+        arcade.Text("INTERVAL", interval_x, header_y, header_text_color, 10, anchor_x="right", anchor_y="top").draw()
+        # --- END NEW HEADER ROW ---
+
         self.rects = []
-        for i, (code, color, pos, progress_m) in enumerate(self.entries):
+        for i, (code, color, pos, progress_m, last_lap_time_str, interval_str) in enumerate(self.entries):
             current_pos = i + 1
-            top_y = leaderboard_y - 30 - ((current_pos - 1) * self.row_height)
+            top_y = leaderboard_y - 60 - ((current_pos - 1) * self.row_height)
             bottom_y = top_y - self.row_height
             left_x = self.x
             right_x = self.x + self.width
@@ -160,8 +171,18 @@ class LeaderboardComponent(BaseComponent):
                 text_color = arcade.color.BLACK
             else:
                 text_color = color
-            text = f"{current_pos}. {code}" if pos.get("rel_dist",0) != 1 else f"{current_pos}. {code}   OUT"
-            arcade.Text(text, left_x, top_y, text_color, 16, anchor_x="left", anchor_y="top").draw()
+            
+            # POS / DRV Text
+            driver_text = f"{current_pos}. {code}"
+            if pos.get("rel_dist", 0) == 1 or pos.get("dist", 0) == 0:
+                driver_text = f"{current_pos}. {code} OUT"
+            
+            arcade.Text(driver_text, left_x, top_y, text_color, 16, anchor_x="left", anchor_y="top").draw()
+
+            # --- NEW: Draw Last Lap Time and Interval ---
+            arcade.Text(last_lap_time_str, lap_time_x, top_y, text_color, 16, anchor_x="right", anchor_y="top").draw()
+            arcade.Text(interval_str, interval_x, top_y, text_color, 16, anchor_x="right", anchor_y="top").draw()
+            # --- END NEW ---
 
              # Tyre Icons
             tyre_texture = self._tyre_textures.get(str(pos.get("tyre", "?")).upper())
@@ -1045,6 +1066,123 @@ def extract_race_events(frames: List[dict], track_statuses: List[dict], total_la
 
 
 # Build track geometry from example lap telemetry
+
+
+class RaceInfoComponent(BaseComponent):
+    """
+    Display race information (country, track name, year, round) in the GUI.
+    Users can toggle individual fields on/off to avoid visual clutter.
+    """
+    
+    def __init__(self, right_margin: int = 260, top_offset: int = 40):
+        """
+        Initialize the race info component.
+        
+        Args:
+            right_margin: Right margin from window edge
+            top_offset: Distance from top of window
+        """
+        self.right_margin = right_margin
+        self.top_offset = top_offset
+        
+        # Race information
+        self.country: str = ""
+        self.track_name: str = ""
+        self.year: str = ""
+        self.round: str = ""
+        
+        # Visibility toggles for each field
+        self._show_panel: bool = True
+        self._show_country: bool = False
+        self._show_track: bool = True
+        self._show_year: bool = True
+        self._show_round: bool = False
+        
+    def set_race_info(self, country: str = "", track_name: str = "", year: str = "", round_num: str = ""):
+        """Set the race information to display."""
+        self.country = country
+        self.track_name = track_name
+        self.year = str(year) if year else ""
+        self.round = str(round_num) if round_num else ""
+        
+    def toggle_panel(self) -> bool:
+        """Toggle the entire panel visibility."""
+        self._show_panel = not self._show_panel
+        return self._show_panel
+        
+    def toggle_country(self) -> bool:
+        """Toggle country visibility."""
+        self._show_country = not self._show_country
+        return self._show_country
+        
+    def toggle_track(self) -> bool:
+        """Toggle track name visibility."""
+        self._show_track = not self._show_track
+        return self._show_track
+        
+    def toggle_year(self) -> bool:
+        """Toggle year visibility."""
+        self._show_year = not self._show_year
+        return self._show_year
+        
+    def toggle_round(self) -> bool:
+        """Toggle round visibility."""
+        self._show_round = not self._show_round
+        return self._show_round
+        
+    def draw(self, window):
+        """Render the race information."""
+        if not self._show_panel:
+            return
+            
+        # Collect visible fields
+        visible_fields = []
+        
+        if self._show_country and self.country:
+            visible_fields.append(("Country", self.country))
+        if self._show_track and self.track_name:
+            visible_fields.append(("Track", self.track_name))
+        if self._show_year and self.year:
+            visible_fields.append(("Year", self.year))
+        if self._show_round and self.round:
+            visible_fields.append(("Round", self.round))
+            
+        if not visible_fields:
+            return
+
+        # Draw the panel background
+        line_height = 22
+        padding = 12
+        box_width = 280
+        box_height = len(visible_fields) * line_height + padding * 2
+        
+        # Position in top-right corner with minimum spacing
+        spacing_from_right = max(20, self.right_margin + 20)
+        left = window.width - spacing_from_right - box_width
+        top = window.height - self.top_offset
+        bottom = top - box_height
+        
+        center_x = (left + window.width - spacing_from_right) / 2
+        center_y = (top + bottom) / 2
+        
+        # Draw background box
+        bg_rect = arcade.XYWH(center_x, center_y, box_width, box_height)
+        arcade.draw_rect_filled(bg_rect, (0, 0, 0, 200))
+        arcade.draw_rect_outline(bg_rect, (100, 100, 100), 2)
+        
+        # Draw each visible field
+        cursor_y = top - padding - 11 # Start from top, accounting for text anchor
+        
+        for label, value in visible_fields:
+            # Draw label and value on the same line
+            text_x = left + padding
+            arcade.Text(
+                f"{label}: {value}",
+                text_x, cursor_y,
+                arcade.color.WHITE, 14,
+                anchor_y="center"
+            ).draw()
+            cursor_y -= line_height
 
 def build_track_from_example_lap(example_lap, track_width=200):
     drs_zones = plotDRSzones(example_lap)

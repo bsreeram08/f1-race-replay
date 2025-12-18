@@ -9,6 +9,7 @@ from src.ui_components import (
     LegendComponent, 
     DriverInfoComponent, 
     RaceProgressBarComponent,
+    RaceInfoComponent,
     extract_race_events,
     build_track_from_example_lap
 )
@@ -21,7 +22,7 @@ SCREEN_TITLE = "F1 Race Replay"
 class F1RaceReplayWindow(arcade.Window):
     def __init__(self, session, track_statuses, example_lap, drivers, title,
                  frames=None, playback_speed=1.0, driver_colors=None, circuit_rotation=0.0,
-                 left_ui_margin=340, right_ui_margin=260, total_laps=None, session_type='R'):
+                 left_ui_margin=340, right_ui_margin=420, total_laps=None, session_type='R'):
         # Set resizable to True so the user can adjust mid-sim
         super().__init__(SCREEN_WIDTH, SCREEN_HEIGHT, title, resizable=True)
 
@@ -50,10 +51,20 @@ class F1RaceReplayWindow(arcade.Window):
         self.toggle_drs_zones = True 
         # UI components
         leaderboard_x = max(20, self.width - self.right_ui_margin + 12)
-        self.leaderboard_comp = LeaderboardComponent(x=leaderboard_x, width=240)
+        self.leaderboard_comp = LeaderboardComponent(x=leaderboard_x, width=400)
         self.weather_comp = WeatherComponent(left=20, top_offset=170)
         self.legend_comp = LegendComponent(x=max(12, self.left_ui_margin - 320))
         self.driver_info_comp = DriverInfoComponent(left=20, width=300)
+        
+        # Race info component
+        self.race_info_comp = RaceInfoComponent(right_margin=self.right_ui_margin, top_offset=40)
+        if self.session:
+            # Extract race information from session
+            country = self.session.event.get('Country', self.session.event.get('Location', ''))
+            track_name = self.session.event.get('EventName', '')
+            year = self.session.event.get('EventDate', '').year if hasattr(self.session.event.get('EventDate', ''), 'year') else ''
+            round_num = self.session.event.get('RoundNumber', '')
+            self.race_info_comp.set_race_info(country=country, track_name=track_name, year=str(year), round_num=str(round_num))
         
         # Progress bar component with race event markers
         self.progress_bar_comp = RaceProgressBarComponent(
@@ -95,6 +106,7 @@ class F1RaceReplayWindow(arcade.Window):
         # Selection & hit-testing state for leaderboard
         self.selected_driver = None
         self.leaderboard_rects = []  # list of tuples: (code, left, bottom, right, top)
+        self.error_message = None
 
     def _init_track_geometry(self, example_lap):
         (self.plot_x_ref, self.plot_y_ref,
@@ -144,6 +156,7 @@ class F1RaceReplayWindow(arcade.Window):
             print("Background loading complete!")
         except Exception as e:
             print(f"Error in background telemetry loading: {e}")
+            self.error_message = str(e)
             self.loading = False
 
     def _interpolate_points(self, xs, ys, interp_points=2000):
@@ -249,7 +262,7 @@ class F1RaceReplayWindow(arcade.Window):
         self.update_scaling(width, height)
         # notify components
         self.leaderboard_comp.x = max(20, self.width - self.right_ui_margin + 12)
-        for c in (self.leaderboard_comp, self.weather_comp, self.legend_comp, self.driver_info_comp, self.progress_bar_comp):
+        for c in (self.leaderboard_comp, self.weather_comp, self.legend_comp, self.driver_info_comp, self.progress_bar_comp, self.race_info_comp):
             c.on_resize(self)
 
     def world_to_screen(self, x, y):
@@ -296,6 +309,16 @@ class F1RaceReplayWindow(arcade.Window):
             arcade.Text("This may take a moment while FastF1 fetches telemetry.", 
                         self.width/2, self.height/2 - 50, 
                         arcade.color.LIGHT_GRAY, 18, anchor_x="center", anchor_y="center").draw()
+            return
+
+        if self.error_message:
+            arcade.Text(f"Error: {self.error_message}", self.width/2, self.height/2, 
+                        arcade.color.RED, 20, anchor_x="center", anchor_y="center").draw()
+            return
+
+        if not self.frames or self.n_frames == 0:
+            arcade.Text("No data available.", self.width/2, self.height/2, 
+                        arcade.color.WHITE, 30, anchor_x="center", anchor_y="center").draw()
             return
 
         # 2. Draw Track (using pre-calculated screen points)
@@ -441,10 +464,16 @@ class F1RaceReplayWindow(arcade.Window):
         for code, pos in frame["drivers"].items():
             color = self.driver_colors.get(code, arcade.color.WHITE)
             progress_m = driver_progress.get(code, float(pos.get("dist", 0.0)))
-            driver_list.append((code, color, pos, progress_m))
+            last_lap_time_str = pos.get("last_lap_time_str", "---")
+            interval_str = pos.get("interval_str", "---")
+            driver_list.append((code, color, pos, progress_m, last_lap_time_str, interval_str))
+            
         driver_list.sort(key=lambda x: x[3], reverse=True)
         self.leaderboard_comp.set_entries(driver_list)
         self.leaderboard_comp.draw(self)
+        
+        # Draw race info component
+        self.race_info_comp.draw(self)
         # expose rects for existing hit test compatibility if needed
         self.leaderboard_rects = self.leaderboard_comp.rects
 
@@ -460,6 +489,8 @@ class F1RaceReplayWindow(arcade.Window):
             ("[R]       Restart"),
             ("[D]       Toggle DRS Zones"),
             ("[B]       Toggle Progress Bar"),
+            ("[I]       Toggle Race Info"),
+            ("[C/T/Y/N] Toggle Country/Track/Year/rouNd"),
         ]
         
         for i, lines in enumerate(legend_lines):
@@ -542,6 +573,16 @@ class F1RaceReplayWindow(arcade.Window):
             self.toggle_drs_zones = not self.toggle_drs_zones
         elif symbol == arcade.key.B:
             self.progress_bar_comp.toggle_visibility() # toggle progress bar visibility
+        elif symbol == arcade.key.I:
+            self.race_info_comp.toggle_panel() # toggle race info panel
+        elif symbol == arcade.key.C:
+            self.race_info_comp.toggle_country() # toggle country
+        elif symbol == arcade.key.T:
+            self.race_info_comp.toggle_track() # toggle track name
+        elif symbol == arcade.key.Y:
+            self.race_info_comp.toggle_year() # toggle year
+        elif symbol == arcade.key.N:
+            self.race_info_comp.toggle_round() # toggle round number
 
     def on_mouse_press(self, x: float, y: float, button: int, modifiers: int):
         # forward to components; stop at first that handled it

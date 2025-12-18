@@ -2,7 +2,7 @@ import arcade
 import threading
 import time
 import numpy as np
-from src.ui_components import build_track_from_example_lap, LapTimeLeaderboardComponent, QualifyingSegmentSelectorComponent, LegendComponent
+from src.ui_components import build_track_from_example_lap, LapTimeLeaderboardComponent, QualifyingSegmentSelectorComponent, LegendComponent, RaceInfoComponent
 from src.f1_data import get_driver_quali_telemetry
 from src.f1_data import FPS
 from src.lib.time import format_time
@@ -73,6 +73,16 @@ class QualifyingReplay(arcade.Window):
 
         # Legend component for control icons
         self.legend_comp = LegendComponent()
+
+        # Race info component
+        self.race_info_comp = RaceInfoComponent(right_margin=right_ui_margin, top_offset=TOP_MARGIN)
+        if self.session:
+            # Extract race information from session
+            country = self.session.event.get('Country', self.session.event.get('Location', ''))
+            track_name = self.session.event.get('EventName', '')
+            year = self.session.event.get('EventDate', '').year if hasattr(self.session.event.get('EventDate', ''), 'year') else ''
+            round_num = self.session.event.get('RoundNumber', '')
+            self.race_info_comp.set_race_info(country=country, track_name=track_name, year=str(year), round_num=str(round_num))
 
         # Build the track layout from an example lap
 
@@ -661,7 +671,9 @@ class QualifyingReplay(arcade.Window):
                 ("Speed +/- (0.5x, 1x, 2x, 4x)", ("[", "/", "]"), ("arrow-up", "arrow-down")), # text, brackets, icons
                 ("[R]       Restart"),
                 ("[D]       Toggle DRS zones on track map"),
-                ("[C]       Toggle comparison driver telemetry")
+                ("[M]       Toggle comparison driver telemetry"),
+                ("[I]       Toggle Race Info"),
+                ("[C/T/Y/N] Toggle Country/Track/Year/rouNd"),
             ]
             for i, lines in enumerate(legend_lines):
                 line = lines[0] if isinstance(lines, tuple) else lines
@@ -716,6 +728,7 @@ class QualifyingReplay(arcade.Window):
 
         self.leaderboard.draw(self)
         self.qualifying_segment_selector_modal.draw(self)
+        self.race_info_comp.draw(self)
 
     def _interpolate_points(self, xs, ys, interp_points=2000):
         t_old = np.linspace(0, 1, len(xs))
@@ -794,6 +807,16 @@ class QualifyingReplay(arcade.Window):
             self.playback_speed = 1.0
             self.paused = True
         elif symbol == arcade.key.C:
+            self.race_info_comp.toggle_country()
+        elif symbol == arcade.key.I:
+            self.race_info_comp.toggle_panel() # toggle race info panel
+        elif symbol == arcade.key.T:
+            self.race_info_comp.toggle_track() # toggle track name
+        elif symbol == arcade.key.Y:
+            self.race_info_comp.toggle_year() # toggle year
+        elif symbol == arcade.key.N:
+            self.race_info_comp.toggle_round() # toggle round number
+        elif symbol == arcade.key.M:
             # Toggle the ability to see the comparison driver's telemetry
             self.show_comparison_telemetry = not self.show_comparison_telemetry
 
