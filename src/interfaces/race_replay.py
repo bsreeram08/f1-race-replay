@@ -11,6 +11,7 @@ from src.ui_components import (
     RaceProgressBarComponent,
     RaceInfoComponent,
     RaceControlsComponent,
+    RaceControlComponent,
     extract_race_events,
     build_track_from_example_lap
 )
@@ -39,6 +40,7 @@ class F1RaceReplayWindow(arcade.Window):
         self.frame_index = 0.0  # use float for fractional-frame accumulation
         self.paused = False
         self.total_laps = total_laps
+        self.race_control_messages = []
         self.has_weather = any("weather" in frame for frame in frames) if frames else False
 
         # Rotation (degrees) to apply to the whole circuit around its centre
@@ -56,6 +58,7 @@ class F1RaceReplayWindow(arcade.Window):
         self.weather_comp = WeatherComponent(left=20, top_offset=170)
         self.legend_comp = LegendComponent(x=max(12, self.left_ui_margin - 320))
         self.driver_info_comp = DriverInfoComponent(left=20, width=300)
+        self.race_control_comp = RaceControlComponent(width=400, height=130, margin=20)
         
         # Race info component
         self.race_info_comp = RaceInfoComponent(right_margin=self.right_ui_margin, top_offset=40)
@@ -152,17 +155,20 @@ class F1RaceReplayWindow(arcade.Window):
     def _bg_load_telemetry(self):
         try:
             print("Background loading telemetry for session...")
-            res = get_race_telemetry(self.session, self.session_type)
-            self.frames = res['frames']
-            self.track_statuses = res['track_statuses']
-            self.total_laps = res['total_laps']
-            self.driver_colors = res['driver_colors']
-            
+            data = get_race_telemetry(self.session, self.session_type)
+            self.frames = data.get("frames", [])
+            self.driver_colors = data.get("driver_colors", {})
+            self.track_statuses = data.get("track_statuses", [])
+            self.race_control_messages = data.get("race_control_messages", [])
+            self.total_laps = data.get("total_laps", self.total_laps)
+            self.has_weather = any("weather" in frame for frame in self.frames)
             self._init_data_dependent_components()
             self.loading = False
-            print("Background loading complete!")
+            print("Background load complete.")
         except Exception as e:
-            print(f"Error in background telemetry loading: {e}")
+            print(f"Error in background loading: {e}")
+            import traceback
+            traceback.print_exc()
             self.error_message = str(e)
             self.loading = False
 
@@ -269,7 +275,7 @@ class F1RaceReplayWindow(arcade.Window):
         self.update_scaling(width, height)
         # notify components
         self.leaderboard_comp.x = max(20, self.width - self.right_ui_margin + 12)
-        for c in (self.leaderboard_comp, self.weather_comp, self.legend_comp, self.driver_info_comp, self.progress_bar_comp, self.race_info_comp, self.race_controls_comp):
+        for c in (self.leaderboard_comp, self.weather_comp, self.legend_comp, self.driver_info_comp, self.progress_bar_comp, self.race_info_comp, self.race_controls_comp, self.race_control_comp):
             c.on_resize(self)
 
     def world_to_screen(self, x, y):
@@ -347,15 +353,20 @@ class F1RaceReplayWindow(arcade.Window):
             "SC": (180, 100,  30),       # safety car (darker brown)
         }
         track_color = STATUS_COLORS.get("GREEN", (150, 150, 150))
+        status_str = "GREEN" # Default for race info component
 
         if current_track_status == "2":
             track_color = STATUS_COLORS.get("YELLOW")
+            status_str = "YELLOW FLAG"
         elif current_track_status == "4":
             track_color = STATUS_COLORS.get("SC")
+            status_str = "SAFETY CAR"
         elif current_track_status == "5":
             track_color = STATUS_COLORS.get("RED")
+            status_str = "RED FLAG"
         elif current_track_status == "6" or current_track_status == "7":
             track_color = STATUS_COLORS.get("VSC")
+            status_str = "VIRTUAL SAFETY CAR"
  
         if len(self.screen_inner_points) > 1:
             arcade.draw_line_strip(self.screen_inner_points, track_color, 4)
@@ -491,10 +502,14 @@ class F1RaceReplayWindow(arcade.Window):
         self.leaderboard_comp.draw(self)
         
         # Draw race info component
+        self.race_info_comp.set_track_status(status_str)
         self.race_info_comp.draw(self)
         # expose rects for existing hit test compatibility if needed
         self.leaderboard_rects = self.leaderboard_comp.rects
 
+        # Race Control Component
+        self.race_control_comp.draw(self)
+        
         # Controls Legend - Bottom Left (keeps small offset from left UI edge)
         legend_x = max(12, self.left_ui_margin - 320) if hasattr(self, "left_ui_margin") else 20
         legend_y = 180 # Height of legend block

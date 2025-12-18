@@ -139,8 +139,48 @@ def get_championship_standings(year, round_number, session_type='R'):
     except Exception as e:
         print(f"Warning: Could not fetch championship standings: {e}")
         
-    return standings
+def process_race_control_messages(session, global_t_min):
+    """
+    Extract race control messages from session & correct time data for alignment with replay timeline
+    """
+    race_control_messages = []
+    
+    # FastF1 v3.x uses session.t0_date for absolute time reference
+    t0_date = getattr(session, 't0_date', None)
 
+    if not hasattr(session, 'race_control_messages') or session.race_control_messages is None:
+        return []
+
+    rcm = session.race_control_messages
+
+    # Sort chronologically
+    sort_col = 'SessionTime' if 'SessionTime' in rcm.columns else 'Time'
+    if sort_col in rcm.columns:
+        rcm = rcm.sort_values(by=sort_col)
+
+    for _, row in rcm.iterrows():
+        try:
+            seconds = None
+            if 'SessionTime' in row and not pd.isna(row['SessionTime']):
+                seconds = row['SessionTime'].total_seconds()
+            elif 'Time' in row and not pd.isna(row['Time']) and t0_date is not None:
+                seconds = (row['Time'] - t0_date).total_seconds()
+
+            if seconds is None: continue
+
+            # Correction based on the start time of the replay
+            msg_time = seconds - global_t_min
+
+            race_control_messages.append({
+                'time': msg_time,
+                'category': str(row.get('Category', 'RC')),
+                'message': str(row['Message']),
+                'flag': row.get('Flag', None)
+            })
+        except Exception:
+            pass
+
+    return race_control_messages
 
 def _process_single_driver(args):
     """Process telemetry data for a single driver - must be top-level for multiprocessing"""
@@ -270,14 +310,14 @@ def _process_single_driver(args):
 def load_session(year, round_number, session_type='R'):
     # session_type: 'R' (Race), 'S' (Sprint) etc.
     session = fastf1.get_session(year, round_number, session_type)
-    session.load(telemetry=True, weather=True)
+    session.load(telemetry=True, weather=True, messages=True)
     return session
 
 def load_session_minimal(year, round_number, session_type='R'):
     """Loads session metadata, results, and laps without full telemetry."""
     import fastf1
     session = fastf1.get_session(int(year), int(round_number), session_type)
-    session.load(telemetry=False, weather=False, messages=False)
+    session.load(telemetry=False, weather=False, messages=True)
     return session
 
 def get_track_layout_telemetry(session):
@@ -329,7 +369,7 @@ def get_race_telemetry(session, session_type='R'):
         pass  # Need to compute from scratch
 
     # Ensure session data is loaded before processing
-    session.load(telemetry=True, weather=True)
+    session.load(telemetry=True, weather=True, messages=True)
 
     drivers = session.drivers
 
@@ -446,7 +486,10 @@ def get_race_telemetry(session, session_type='R'):
             'end_time': end_time, 
         })
 
-    # 4.1. Resample weather data onto the same timeline for playback
+    # 4.1 Process race control messages
+    race_control_messages = process_race_control_messages(session, global_t_min)
+
+    # 4.2. Resample weather data onto the same timeline for playback
     weather_resampled = None
     weather_df = getattr(session, "weather_data", None)
     if weather_df is not None and not weather_df.empty:
@@ -620,6 +663,7 @@ def get_race_telemetry(session, session_type='R'):
             "frames": frames,
             "driver_colors": get_driver_colors(session),
             "track_statuses": formatted_track_statuses,
+            "race_control_messages": race_control_messages,
             "total_laps": int(max_lap_number),
         }, f, protocol=pickle.HIGHEST_PROTOCOL)
 
@@ -629,6 +673,7 @@ def get_race_telemetry(session, session_type='R'):
         "frames": frames,
         "driver_colors": get_driver_colors(session),
         "track_statuses": formatted_track_statuses,
+        "race_control_messages": race_control_messages,
         "total_laps": int(max_lap_number),
     }
 
