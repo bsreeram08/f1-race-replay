@@ -2,7 +2,7 @@ import arcade
 import threading
 import time
 import numpy as np
-from src.ui_components import build_track_from_example_lap, LapTimeLeaderboardComponent, QualifyingSegmentSelectorComponent, LegendComponent, RaceInfoComponent
+from src.ui_components import build_track_from_example_lap, LapTimeLeaderboardComponent, QualifyingSegmentSelectorComponent, LegendComponent, RaceInfoComponent, RaceControlsComponent
 from src.f1_data import get_driver_quali_telemetry
 from src.f1_data import FPS
 from src.lib.time import format_time
@@ -25,6 +25,10 @@ class QualifyingReplay(arcade.Window):
         self.data = data
         self.leaderboard = LapTimeLeaderboardComponent(
             x=LEFT_MARGIN,
+        )
+        self.race_controls_comp = RaceControlsComponent(
+            center_x= self.width // 2 + 100,
+            center_y= 40
         )
         self.leaderboard.set_entries(self.data.get("results", []))
         self.drs_zones = []
@@ -729,6 +733,20 @@ class QualifyingReplay(arcade.Window):
         self.leaderboard.draw(self)
         self.qualifying_segment_selector_modal.draw(self)
         self.race_info_comp.draw(self)
+        
+        # Show race controls only when telemetry is loaded (driver + session selected)
+        if self.chart_active and self.loaded_telemetry and self.frame_index < self.n_frames:
+            self.race_controls_comp.draw(self)
+
+    def on_mouse_motion(self, x: int, y: int, dx: int, dy: int):
+        """Pass mouse motion events to UI components."""
+        self.race_controls_comp.on_mouse_motion(self, x, y, dx, dy)
+    
+    def on_resize(self, width: int, height: int):
+        """Handle the window being resized."""
+        super().on_resize(width, height)
+        self.update_scaling(width, height)
+        self.race_controls_comp.on_resize(self)
 
     def _interpolate_points(self, xs, ys, interp_points=2000):
         t_old = np.linspace(0, 1, len(xs))
@@ -777,35 +795,24 @@ class QualifyingReplay(arcade.Window):
 
         # Fallback: let the leaderboard handle the click (select drivers)
         self.leaderboard.on_mouse_press(self, x, y, button, modifiers)
+        
+        # Only allow race controls interaction if lap is not complete
+        if not self.is_lap_complete():
+            self.race_controls_comp.on_mouse_press(self, x, y, button, modifiers)
+
+    def is_lap_complete(self):
+        """Check if the current lap has finished playing."""
+        return self.chart_active and self.n_frames > 0 and self.frame_index >= self.n_frames - 1
 
     def on_key_press(self, symbol: int, modifiers: int):
-        if symbol == arcade.key.SPACE:
-            self.paused = not self.paused
-        elif symbol == arcade.key.RIGHT:
-            # step forward by 10 frames (keep integer)
-            self.frame_index = int(min(self.frame_index + 10, max(0, self.n_frames - 1)))
-        elif symbol == arcade.key.LEFT:
-            # step backward by 10 frames (keep integer)
-            self.frame_index = int(max(self.frame_index - 10, 0))
-        elif symbol == arcade.key.UP:
-            self.playback_speed *= 2.0
-        elif symbol == arcade.key.DOWN:
-            self.playback_speed = max(0.1, self.playback_speed / 2.0)
-        elif symbol == arcade.key.KEY_1:
-            self.playback_speed = 0.5
-        elif symbol == arcade.key.KEY_2:
-            self.playback_speed = 1.0
-        elif symbol == arcade.key.KEY_3:
-            self.playback_speed = 2.0
-        elif symbol == arcade.key.KEY_4:
-            self.playback_speed = 4.0
-        elif symbol == arcade.key.D:
-            self.toggle_drs_zones = not self.toggle_drs_zones
-        elif symbol == arcade.key.R:
+        # Allow restart (R), comparison toggle (C), and DRS toggle (D) even when lap is complete
+        if symbol == arcade.key.R:
             self.frame_index = 0
             self.play_time = self.play_start_t
             self.playback_speed = 1.0
             self.paused = True
+            self.race_controls_comp.flash_button('rewind')
+            return
         elif symbol == arcade.key.C:
             self.race_info_comp.toggle_country()
         elif symbol == arcade.key.I:
@@ -819,6 +826,45 @@ class QualifyingReplay(arcade.Window):
         elif symbol == arcade.key.M:
             # Toggle the ability to see the comparison driver's telemetry
             self.show_comparison_telemetry = not self.show_comparison_telemetry
+            return
+        elif symbol == arcade.key.D:
+            # Toggle DRS zones on track map
+            self.toggle_drs_zones = not self.toggle_drs_zones
+            return
+        
+        # Disable other controls when lap is complete
+        if self.is_lap_complete():
+            return
+        
+        if symbol == arcade.key.SPACE:
+            self.paused = not self.paused
+            self.race_controls_comp.flash_button('play_pause')
+        elif symbol == arcade.key.RIGHT:
+            # step forward by 10 frames (keep integer)
+            self.frame_index = int(min(self.frame_index + 10, max(0, self.n_frames - 1)))
+            self.race_controls_comp.flash_button('forward')
+        elif symbol == arcade.key.LEFT:
+            # step backward by 10 frames (keep integer)
+            self.frame_index = int(max(self.frame_index - 10, 0))
+            self.race_controls_comp.flash_button('rewind')
+        elif symbol == arcade.key.UP:
+            self.playback_speed *= 2.0
+            self.race_controls_comp.flash_button('speed_increase')
+        elif symbol == arcade.key.DOWN:
+            self.playback_speed = max(0.1, self.playback_speed / 2.0)
+            self.race_controls_comp.flash_button('speed_decrease')
+        elif symbol == arcade.key.KEY_1:
+            self.playback_speed = 0.5
+            self.race_controls_comp.flash_button('speed_decrease')
+        elif symbol == arcade.key.KEY_2:
+            self.playback_speed = 1.0
+            self.race_controls_comp.flash_button('speed_decrease')
+        elif symbol == arcade.key.KEY_3:
+            self.playback_speed = 2.0
+            self.race_controls_comp.flash_button('speed_increase')
+        elif symbol == arcade.key.KEY_4:
+            self.playback_speed = 4.0
+            self.race_controls_comp.flash_button('speed_increase')
 
     def load_driver_telemetry(self, driver_code: str, segment_name: str):
 
@@ -955,7 +1001,9 @@ class QualifyingReplay(arcade.Window):
         if not self.chart_active or self.loaded_telemetry is None:
             return
         if self.paused:
+            self.race_controls_comp.on_update(delta_time)
             return
+        self.race_controls_comp.on_update(delta_time)
         # advance play_time by delta_time scaled by playback_speed
         self.play_time += delta_time * self.playback_speed
         # compute integer frame index from cached times (fast, robust)
@@ -964,9 +1012,17 @@ class QualifyingReplay(arcade.Window):
             clamped = min(max(self.play_time, float(self._times[0])), float(self._times[-1]))
             idx = int(np.searchsorted(self._times, clamped, side="right") - 1)
             self.frame_index = max(0, min(idx, len(self._times) - 1))
+
+            # Auto-pause when lap completes to prevent errors
+            if self.frame_index >= self.n_frames - 1:
+                self.paused = True
         else:
             # fallback: step frame index at FPS if no timestamps available
             self.frame_index = int(min(self.n_frames - 1, self.frame_index + int(round(delta_time * FPS * self.playback_speed))))
+
+            # Auto-pause when lap completes to prevent errors
+            if self.frame_index >= self.n_frames - 1:
+                self.paused = True
 
 def run_qualifying_replay(session, data, title="Qualifying Results"):
     window = QualifyingReplay(session=session, data=data, title=title)
