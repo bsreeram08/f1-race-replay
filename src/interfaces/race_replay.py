@@ -1,7 +1,8 @@
 import os
 import arcade
+import threading
 import numpy as np
-from src.f1_data import FPS
+from src.f1_data import FPS, get_race_telemetry
 from src.ui_components import (
     LeaderboardComponent, 
     WeatherComponent, 
@@ -18,15 +19,18 @@ SCREEN_HEIGHT = 1200
 SCREEN_TITLE = "F1 Race Replay"
 
 class F1RaceReplayWindow(arcade.Window):
-    def __init__(self, frames, track_statuses, example_lap, drivers, title,
-                 playback_speed=1.0, driver_colors=None, circuit_rotation=0.0,
-                 left_ui_margin=340, right_ui_margin=260, total_laps=None):
+    def __init__(self, session, track_statuses, example_lap, drivers, title,
+                 frames=None, playback_speed=1.0, driver_colors=None, circuit_rotation=0.0,
+                 left_ui_margin=340, right_ui_margin=260, total_laps=None, session_type='R'):
         # Set resizable to True so the user can adjust mid-sim
         super().__init__(SCREEN_WIDTH, SCREEN_HEIGHT, title, resizable=True)
 
+        self.session = session
+        self.session_type = session_type
         self.frames = frames
         self.track_statuses = track_statuses
-        self.n_frames = len(frames)
+        self.loading = frames is None
+        self.n_frames = len(frames) if frames else 0
         self.drivers = list(drivers)
         self.playback_speed = playback_speed
         self.driver_colors = driver_colors or {}
@@ -60,36 +64,15 @@ class F1RaceReplayWindow(arcade.Window):
             marker_height=16
         )
         
-        # Extract race events for the progress bar
-        race_events = extract_race_events(frames, track_statuses, total_laps or 0)
-        self.progress_bar_comp.set_race_data(
-            total_frames=len(frames),
-            total_laps=total_laps or 0,
-            events=race_events
-        )
+        if self.frames:
+            self._init_data_dependent_components()
 
         # Build track geometry (Raw World Coordinates)
-        (self.plot_x_ref, self.plot_y_ref,
-         self.x_inner, self.y_inner,
-         self.x_outer, self.y_outer,
-         self.x_min, self.x_max,
-         self.y_min, self.y_max, self.drs_zones) = build_track_from_example_lap(example_lap)
+        if example_lap is not None:
+            self._init_track_geometry(example_lap)
 
-        # Build a dense reference polyline (used for projecting car (x,y) -> along-track distance)
-        ref_points = self._interpolate_points(self.plot_x_ref, self.plot_y_ref, interp_points=4000)
-        # store as numpy arrays for vectorized ops
-        self._ref_xs = np.array([p[0] for p in ref_points])
-        self._ref_ys = np.array([p[1] for p in ref_points])
-
-        # cumulative distances along the reference polyline (metres)
-        diffs = np.sqrt(np.diff(self._ref_xs)**2 + np.diff(self._ref_ys)**2)
-        self._ref_seg_len = diffs
-        self._ref_cumdist = np.concatenate(([0.0], np.cumsum(diffs)))
-        self._ref_total_length = float(self._ref_cumdist[-1]) if len(self._ref_cumdist) > 0 else 0.0
-
-        # Pre-calculate interpolated world points ONCE (optimization)
-        self.world_inner_points = self._interpolate_points(self.x_inner, self.y_inner)
-        self.world_outer_points = self._interpolate_points(self.x_outer, self.y_outer)
+        if self.loading:
+            threading.Thread(target=self._bg_load_telemetry, daemon=True).start()
 
         # These will hold the actual screen coordinates to draw
         self.screen_inner_points = []
@@ -112,6 +95,56 @@ class F1RaceReplayWindow(arcade.Window):
         # Selection & hit-testing state for leaderboard
         self.selected_driver = None
         self.leaderboard_rects = []  # list of tuples: (code, left, bottom, right, top)
+
+    def _init_track_geometry(self, example_lap):
+        (self.plot_x_ref, self.plot_y_ref,
+         self.x_inner, self.y_inner,
+         self.x_outer, self.y_outer,
+         self.x_min, self.x_max,
+         self.y_min, self.y_max, self.drs_zones) = build_track_from_example_lap(example_lap)
+
+        # Build a dense reference polyline (used for projecting car (x,y) -> along-track distance)
+        ref_points = self._interpolate_points(self.plot_x_ref, self.plot_y_ref, interp_points=4000)
+        # store as numpy arrays for vectorized ops
+        self._ref_xs = np.array([p[0] for p in ref_points])
+        self._ref_ys = np.array([p[1] for p in ref_points])
+
+        # cumulative distances along the reference polyline (metres)
+        diffs = np.sqrt(np.diff(self._ref_xs)**2 + np.diff(self._ref_ys)**2)
+        self._ref_seg_len = diffs
+        self._ref_cumdist = np.concatenate(([0.0], np.cumsum(diffs)))
+        self._ref_total_length = float(self._ref_cumdist[-1]) if len(self._ref_cumdist) > 0 else 0.0
+
+        # Pre-calculate interpolated world points ONCE (optimization)
+        self.world_inner_points = self._interpolate_points(self.x_inner, self.y_inner)
+        self.world_outer_points = self._interpolate_points(self.x_outer, self.y_outer)
+
+    def _init_data_dependent_components(self):
+        # Extract race events for the progress bar
+        race_events = extract_race_events(self.frames, self.track_statuses, self.total_laps or 0)
+        self.progress_bar_comp.set_race_data(
+            total_frames=len(self.frames),
+            total_laps=self.total_laps or 0,
+            events=race_events
+        )
+        self.n_frames = len(self.frames)
+        self.has_weather = any("weather" in frame for frame in self.frames) if self.frames else False
+
+    def _bg_load_telemetry(self):
+        try:
+            print("Background loading telemetry for session...")
+            res = get_race_telemetry(self.session, self.session_type)
+            self.frames = res['frames']
+            self.track_statuses = res['track_statuses']
+            self.total_laps = res['total_laps']
+            self.driver_colors = res['driver_colors']
+            
+            self._init_data_dependent_components()
+            self.loading = False
+            print("Background loading complete!")
+        except Exception as e:
+            print(f"Error in background telemetry loading: {e}")
+            self.loading = False
 
     def _interpolate_points(self, xs, ys, interp_points=2000):
         t_old = np.linspace(0, 1, len(xs))
@@ -153,6 +186,9 @@ class F1RaceReplayWindow(arcade.Window):
         Recalculates the scale and translation to fit the track 
         perfectly within the new screen dimensions while maintaining aspect ratio.
         """
+        if not hasattr(self, 'world_inner_points') or not self.world_inner_points:
+            return
+
         padding = 0.05
         # If a rotation is applied, we must compute the rotated bounds
         world_cx = (self.x_min + self.x_max) / 2
@@ -253,6 +289,14 @@ class F1RaceReplayWindow(arcade.Window):
                 bottom=0, top=self.height,
                 texture=self.bg_texture
             )
+
+        if self.loading:
+            arcade.Text("Loading Race Data...", self.width/2, self.height/2, 
+                        arcade.color.WHITE, 30, anchor_x="center", anchor_y="center").draw()
+            arcade.Text("This may take a moment while FastF1 fetches telemetry.", 
+                        self.width/2, self.height/2 - 50, 
+                        arcade.color.LIGHT_GRAY, 18, anchor_x="center", anchor_y="center").draw()
+            return
 
         # 2. Draw Track (using pre-calculated screen points)
         idx = min(int(self.frame_index), self.n_frames - 1)

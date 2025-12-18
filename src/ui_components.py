@@ -41,6 +41,7 @@ class LegendComponent(BaseComponent):
             "[↑/↓]    Speed +/- (0.5x, 1x, 2x, 4x)",
             "[R]       Restart",
             "[D]       Toggle DRS Zones",
+            "[Click]   Select Driver",
         ]
     def draw(self, window):
         for i, line in enumerate(self.lines):
@@ -76,6 +77,17 @@ class WeatherComponent(BaseComponent):
         panel_top = window.height - self.top_offset
         if not self.info and not getattr(window, "has_weather", False):
             return
+        # Draw background panel
+        arcade.draw_rect_filled(
+            arcade.XYWH(self.left + self.width/2, panel_top - self.height/2, self.width, self.height),
+            (20, 20, 20, 180)
+        )
+        arcade.draw_rect_outline(
+            arcade.XYWH(self.left + self.width/2, panel_top - self.height/2, self.width, self.height),
+            (100, 100, 100, 255),
+            1
+        )
+
         arcade.Text("Weather", self.left + 12, panel_top - 10, arcade.color.WHITE, 18, bold=True, anchor_y="top").draw()
         def _fmt(val, suffix="", precision=1):
             return f"{val:.{precision}f}{suffix}" if val is not None else "N/A"
@@ -89,15 +101,15 @@ class WeatherComponent(BaseComponent):
             ("Rain", f"{info.get('rain_state','N/A')}", "rain"),
         ]
         
-        start_y = panel_top - 36
+        start_y = panel_top - 38
         for idx, (label, value, icon_key) in enumerate(weather_lines):
-            line_y = start_y - idx * 22
+            line_y = start_y - idx * 18
             # Draw weather icon
             weather_texture = self._weather_icon_textures.get(icon_key)
             if weather_texture:
                 weather_icon_x = self.left + 24
-                weather_icon_y = line_y - 15
-                icon_size = 16
+                weather_icon_y = line_y - 12
+                icon_size = 14
                 rect = arcade.XYWH(weather_icon_x, weather_icon_y, icon_size, icon_size)
                 arcade.draw_texture_rect(
                     rect=rect,
@@ -108,7 +120,7 @@ class WeatherComponent(BaseComponent):
             
             # Draw text
             line_text = f"{label}: {value}"
-            arcade.Text(line_text, self.left + 38, line_y, arcade.color.LIGHT_GRAY, 14, anchor_y="top").draw()
+            arcade.Text(line_text, self.left + 38, line_y, arcade.color.LIGHT_GRAY, 12, anchor_y="top").draw()
 
 class LeaderboardComponent(BaseComponent):
     def __init__(self, x: int, right_margin: int = 260, width: int = 240):
@@ -470,70 +482,65 @@ class DriverInfoComponent(BaseComponent):
         drs_val = driver_pos.get('drs', 0)
         drs_str = "DRS: OFF"
         drs_color = arcade.color.GRAY
+        bg_drs_color = (60, 60, 60)
 
         if drs_val in [10, 12, 14]:
             drs_str = "DRS: ON"
-            drs_color = arcade.color.GREEN
+            drs_color = arcade.color.WHITE
+            bg_drs_color = arcade.color.GREEN
         elif drs_val == 8:
             drs_str = "DRS: AVAIL"
-            drs_color = arcade.color.YELLOW
+            drs_color = arcade.color.BLACK
+            bg_drs_color = arcade.color.YELLOW
 
-        arcade.Text(drs_str, left_text_x, cursor_y, drs_color, 12, anchor_y="center", bold=True).draw()
+        # Draw DRS status box
+        drs_box_w, drs_box_h = 70, 22
+        drs_box_x = left_text_x + drs_box_w/2
+        arcade.draw_rect_filled(arcade.XYWH(drs_box_x, cursor_y, drs_box_w, drs_box_h), bg_drs_color)
+        arcade.Text(drs_str, drs_box_x, cursor_y, drs_color, 11, anchor_x="center", anchor_y="center", bold=True).draw()
+        
         cursor_y -= (row_gap + 5)
 
         # ---------------------------------------------------
         # [4] vertical stick graph (right side)
         # ---------------------------------------------------
-        # get data
         throttle = driver_pos.get('throttle', 0)
         brake = driver_pos.get('brake', 0)
 
-        # 0~100 range normalization (preparing if the data has 0~1 range)
         t_ratio = max(0.0, min(1.0, throttle / 100.0))
-        if brake > 1.0:
-            b_ratio = max(0.0, min(1.0, brake / 100.0))
-        else:
-            b_ratio = max(0.0, min(1.0, brake))
+        b_ratio = max(0.0, min(1.0, (brake / 100.0) if brake > 1.0 else brake))
 
-        # set graph location
-        bar_width = 20
+        bar_width = 24
         bar_max_height = 80
-        bar_bottom_y = bottom + 35  # 바닥에서 약간 위
+        bar_bottom_y = bottom + 35
 
-        # center value of right section
         right_section_center = right - 50
 
         # (D) Throttle Bar
-        th_x = right_section_center - 15
-
-        # throttle label
-        arcade.Text("THR", th_x, bar_bottom_y - 20, arcade.color.WHITE, 10, anchor_x="center").draw()
-
-        # throttle bg_color (grey) - XYWH는 중심점 기준이므로 계산 주의
-        # center Y = bottom Y + (height / 2)
+        th_x = right_section_center - 18
         bg_cy = bar_bottom_y + (bar_max_height / 2)
-        arcade.draw_rect_filled(arcade.XYWH(th_x, bg_cy, bar_width, bar_max_height), arcade.color.DARK_GRAY)
-
-        # throttle value (green) - filled from bottom to top
+        arcade.draw_rect_filled(arcade.XYWH(th_x, bg_cy, bar_width, bar_max_height), (40, 40, 40))
+        
         if t_ratio > 0:
             val_height = bar_max_height * t_ratio
             val_cy = bar_bottom_y + (val_height / 2)
+            # Add a subtle glow/outline to the bar
             arcade.draw_rect_filled(arcade.XYWH(th_x, val_cy, bar_width, val_height), arcade.color.GREEN)
+        
+        arcade.Text(f"{throttle:.0f}%", th_x, bar_bottom_y + bar_max_height + 5, arcade.color.WHITE, 9, anchor_x="center").draw()
+        arcade.Text("THR", th_x, bar_bottom_y - 15, arcade.color.LIGHT_GRAY, 10, anchor_x="center").draw()
 
         # (E) Brake Bar
-        br_x = right_section_center + 15
+        br_x = right_section_center + 18
+        arcade.draw_rect_filled(arcade.XYWH(br_x, bg_cy, bar_width, bar_max_height), (40, 40, 40))
 
-        # brake label
-        arcade.Text("BRK", br_x, bar_bottom_y - 20, arcade.color.WHITE, 10, anchor_x="center").draw()
-
-        # brake bg_color (grey)
-        arcade.draw_rect_filled(arcade.XYWH(br_x, bg_cy, bar_width, bar_max_height), arcade.color.DARK_GRAY)
-
-        # brake value (red)
         if b_ratio > 0:
             val_height = bar_max_height * b_ratio
             val_cy = bar_bottom_y + (val_height / 2)
             arcade.draw_rect_filled(arcade.XYWH(br_x, val_cy, bar_width, val_height), arcade.color.RED)
+
+        arcade.Text(f"{brake:.0f}%", br_x, bar_bottom_y + bar_max_height + 5, arcade.color.WHITE, 9, anchor_x="center").draw()
+        arcade.Text("BRK", br_x, bar_bottom_y - 15, arcade.color.LIGHT_GRAY, 10, anchor_x="center").draw()
 
     def _get_driver_color(self, window, code):
         return window.driver_colors.get(code, arcade.color.GRAY)

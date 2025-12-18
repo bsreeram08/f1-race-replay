@@ -138,6 +138,26 @@ def load_session(year, round_number, session_type='R'):
     session.load(telemetry=True, weather=True)
     return session
 
+def load_session_minimal(year, round_number, session_type='R'):
+    """Loads session metadata, results, and laps without full telemetry."""
+    import fastf1
+    session = fastf1.get_session(int(year), int(round_number), session_type)
+    session.load(telemetry=False, weather=False, messages=False)
+    return session
+
+def get_track_layout_telemetry(session):
+    """Fetches telemetry for just one lap to build the track layout quickly."""
+    try:
+        if len(session.laps) == 0:
+            return None
+        fastest_lap = session.laps.pick_fastest()
+        if fastest_lap is None:
+            return None
+        return fastest_lap.get_telemetry()
+    except Exception as e:
+        print(f"Error getting track layout telemetry: {e}")
+        return None
+
 # The following functions require a loaded session object
 
 def get_driver_colors(session):
@@ -859,3 +879,45 @@ def list_sprints(year):
     else:
         for _, event in sprints.iterrows():
             print(f"{event['RoundNumber']}: {event['EventName']}")
+def get_available_years():
+    """Returns a list of available years for F1 data."""
+    import datetime
+    current_year = datetime.datetime.now().year
+    return list(range(current_year, 2017, -1))
+
+def get_session_summary(session):
+    """Returns a brief summary of the session results."""
+    import pandas as pd
+    try:
+        results = session.results
+        if results.empty:
+            return "No results available for this session."
+        
+        summary = f"\nSession Results: {session.event['EventName']} - {session.name}\n"
+        summary += "-" * 50 + "\n"
+        
+        # Get top 10
+        top_10 = results.head(10)
+        for _, row in top_10.iterrows():
+            pos = int(row['Position'])
+            driver = row['Abbreviation']
+            team = row['TeamName']
+            
+            # Format status
+            status = row['Status']
+            summary += f"{pos:2}. {driver:3} | {team:20} | {status}\n"
+            
+        return summary
+    except Exception as e:
+        return f"Could not generate summary: {e}"
+
+def get_event_list(year):
+    """Returns a list of tuples (RoundNumber, EventName) for a given year."""
+    import fastf1
+    enable_cache()
+    schedule = fastf1.get_event_schedule(year)
+    # Filter for actual races (EventFormat != 'testing')
+    schedule = schedule[schedule['EventFormat'] != 'testing']
+    # Filter out records where EventName is empty
+    schedule = schedule[schedule['EventName'].str.len() > 0]
+    return [(int(row['RoundNumber']), row['EventName']) for _, row in schedule.iterrows()]

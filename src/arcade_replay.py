@@ -7,9 +7,11 @@ SCREEN_WIDTH = 1920
 SCREEN_HEIGHT = 1200
 SCREEN_TITLE = "F1 Race Replay"
 
-def run_arcade_replay(frames, track_statuses, example_lap, drivers, title,
-                      playback_speed=1.0, driver_colors=None, circuit_rotation=0.0, total_laps=None, chart=False):
+def run_arcade_replay(session, track_statuses, example_lap, drivers, title,
+                      frames=None, playback_speed=1.0, driver_colors=None, 
+                      circuit_rotation=0.0, total_laps=None, chart=False, session_type='R'):
     window = F1RaceReplayWindow(
+        session=session,
         frames=frames,
         track_statuses=track_statuses,
         example_lap=example_lap,
@@ -19,5 +21,6 @@ def run_arcade_replay(frames, track_statuses, example_lap, drivers, title,
         title=title,
         total_laps=total_laps,
         circuit_rotation=circuit_rotation,
+        session_type=session_type
     )
     arcade.run()
