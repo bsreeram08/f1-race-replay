@@ -848,14 +848,12 @@ class QualifyingReplay(arcade.Window):
                 ("Rewind / FastForward", ("[", "/", "]"),("arrow-left", "arrow-right")), # text, brackets, icons
                 ("Speed +/- (0.5x, 1x, 2x, 4x)", ("[", "/", "]"), ("arrow-up", "arrow-down")), # text, brackets, icons
                 ("[R]       Restart"),
-<<<<<<< HEAD
+
                 ("[G]       Ghost comparison mode"),
                 ("[H]       Toggle ghost visibility"),
                 ("[X]       Clear ghost driver"),
-=======
                 ("[D]       Toggle DRS zones on track map"),
                 ("[C]       Toggle comparison driver telemetry")
->>>>>>> upstream/main
             ]
             for i, lines in enumerate(legend_lines):
                 line = lines[0] if isinstance(lines, tuple) else lines
