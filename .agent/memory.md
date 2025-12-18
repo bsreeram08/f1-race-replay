@@ -139,6 +139,14 @@ An interactive Formula 1 race visualization and data analysis tool built with Py
     - Minimal session load for fast window open
     - Computed data caching
     - Multiprocessing for telemetry processing
+    - Optimized `arcade.Text` rendering for all UI elements
+
+11. **Modern Glassmorphism UI (New)**
+    - Premium translucent interface style via `GlassPanel`
+    - High-fidelity `ModernHUD` with dynamic flag status (Yellow, SC, VSC, Red)
+    - Toggleable `RaceControlComponent` dialogue box
+    - Integrated full-screen Help Overlay (`H` or `[?] HELP` button)
+    - Interactive driver selection from map and live leaderboard
 
 ---
 
@@ -263,11 +271,22 @@ An interactive Formula 1 race visualization and data analysis tool built with Py
 2. **Championship Standings Component** (PR #61) - We have data, need UI
 3. **Race Control Messages** (PR #31) - New component
 
-### Larger Features (Consider for roadmap)
-1. **Driver Comparison Mode** (PR #76) - New interface, telemetry comparison
-2. **Ghost Driver Qualifying** (PR #78) - Overlay visualization
-3. **Track Battle** (PR #69) - Head-to-head visualization
-4. **GUI Main Menu** (PR #42) - Replace questionary
+### Larger Features (Roadmap)
+
+#### Phase 1: High Fidelity Feedback & Automation
+1. **Director Mode**: Automatic camera panning and zooming to follow the leader or closest battle.
+2. **Digital Steering Wheel**: Real-time driver dashboard showing Gear, RPM, Throttle, and Brake percentages when a driver is selected.
+3. **Micro-Sector Timing**: Display Purple/Green/Yellow sector delta indicators on the track map and leaderboard.
+
+#### Phase 2: Immersive Audio & Media
+1. **Dynamic Engine Audio**: Synthetic engine sounds modulated by real-time telemetry (RPM/Throttle).
+2. **Team Radio Integration**: Visual and audio playback of team radio clips synced with session time.
+3. **Auto-Highlights Generator**: A post-race summary mode that jumps to the most significant overtakes and incidents.
+
+#### Phase 3: Strategy & Advanced Analytics
+1. **Tire Life Prediction**: Predictive model for tire degradation and pit stop windows based on historic lap times.
+2. **Overtake Probability**: Live head-to-head battle indicators using interval and tire wear data.
+3. **Qualifying Ghost Mode**: Full overlay comparison of two driver laps with synchronized telemetry traces.
 
 ---
 
