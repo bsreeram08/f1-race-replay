@@ -5,8 +5,10 @@ from src.f1_data import (
     load_session_minimal, get_track_layout_telemetry
 )
 from src.arcade_replay import run_arcade_replay
+from src.interfaces.track_battle import run_track_battle
 from src.interfaces.qualifying import run_qualifying_replay
 import sys
+
 
 def main(year=None, round_number=None, playback_speed=1, session_type='R'):
     # Enable cache for fastf1
@@ -21,6 +23,22 @@ def main(year=None, round_number=None, playback_speed=1, session_type='R'):
     # Display session summary (results are available in minimal load)
     summary = get_session_summary(session)
     print(summary)
+
+    # Check for track battle mode
+    if "--track-battle" in sys.argv:
+        if "--driver1" in sys.argv and "--driver2" in sys.argv:
+            driver1_idx = sys.argv.index("--driver1") + 1
+            driver2_idx = sys.argv.index("--driver2") + 1
+            driver1 = sys.argv[driver1_idx].upper()
+            driver2 = sys.argv[driver2_idx].upper()
+
+            run_track_battle(session, driver1, driver2,
+                             playback_speed=playback_speed)
+        else:
+            print("Error: --track-battle requires --driver1 and --driver2 arguments")
+            print(
+                "Example: python main.py --year 2024 --round 6 --track-battle --driver1 VER --driver2 LEC")
+        return
 
     if session_type == 'Q' or session_type == 'SQ':
         # For qualifying, we still use the old way for now as it has its own logic, 
