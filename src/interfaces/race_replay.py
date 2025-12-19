@@ -6,10 +6,10 @@ import numpy as np
 from src.f1_data import FPS, get_race_telemetry, get_driver_teams
 from src.lib.path_utils import get_resource_path
 from src.ui_components import (
-    LeaderboardComponent, 
-    WeatherComponent, 
-    LegendComponent, 
-    DriverInfoComponent, 
+    LeaderboardComponent,
+    WeatherComponent,
+    LegendComponent,
+    DriverInfoComponent,
     RaceProgressBarComponent,
     RaceInfoComponent,
     RaceControlsComponent,
@@ -17,7 +17,13 @@ from src.ui_components import (
     ModernHUD,
     ControlHelpOverlay,
     extract_race_events,
-    build_track_from_example_lap
+    build_track_from_example_lap,
+    # New modern UI components
+    TeamRadioComponent,
+    ChampionshipStandingsComponent,
+    PlaybackControlsComponent,
+    SectorTimingComponent,
+    DriverComparisonComponent
 )
 
 
@@ -108,7 +114,18 @@ class F1RaceReplayWindow(arcade.Window):
             center_x=self.width // 2,
             center_y=100
         )
-        
+
+        # New modern UI components
+        self.team_radio_comp = TeamRadioComponent(right_margin=20, top_offset=200)
+        self.championship_comp = ChampionshipStandingsComponent(left_margin=20, bottom_offset=150)
+        self.playback_controls_comp = PlaybackControlsComponent(bottom_offset=50)
+        self.sector_timing_comp = SectorTimingComponent(left_margin=20, top_offset=450)
+        self.driver_comparison_comp = DriverComparisonComponent()
+
+        # OpenF1 data (will be populated if available)
+        self.openf1_session_key = None
+        self.team_radio_data = []
+
         if self.frames:
             self._init_data_dependent_components()
 
@@ -484,8 +501,8 @@ class F1RaceReplayWindow(arcade.Window):
 
             # Project (x,y) to reference and combine with lap count
             projected_m = self._project_to_reference(pos.get("x", 0.0), pos.get("y", 0.0))
-            # progress in metres since race start: (lap-1) * lap_length + projected_m
-            progress_m = float((max(lap, 1) - 1) * self._ref_total_length + projected_m)
+            # progress in metres since race start: use the dist directly from data
+            progress_m = float(pos.get("dist", 0.0))
 
             driver_progress[code] = progress_m
 
@@ -537,7 +554,30 @@ class F1RaceReplayWindow(arcade.Window):
         
         # Race playback control buttons
         self.race_controls_comp.draw(self)
-        
+
+        # New modern UI components
+        # Team Radio notifications (slides in from right)
+        self.team_radio_comp.draw(self)
+
+        # Sector timing for selected driver
+        if self.selected_driver:
+            self.sector_timing_comp.set_driver(self.selected_driver)
+        self.sector_timing_comp.draw(self)
+
+        # Championship standings (toggle with 'P')
+        # Update current race positions for the championship component
+        race_positions = {}
+        for i, (code, _, _, _, _, _) in enumerate(driver_list):
+            race_positions[code] = i + 1
+        self.championship_comp.update_race_positions(race_positions)
+        self.championship_comp.draw(self)
+
+        # Playback controls (modern pill design at bottom)
+        self.playback_controls_comp.draw(self)
+
+        # Driver comparison overlay (centered, toggle with 'X')
+        self.driver_comparison_comp.draw(self)
+
         # Draw tooltips and overlays on top of everything
         self.progress_bar_comp.draw_overlays(self)
                     
@@ -549,9 +589,19 @@ class F1RaceReplayWindow(arcade.Window):
 
         # Update race controls component (for flash animations)
         self.race_controls_comp.on_update(delta_time)
+
+        # Update new UI components
+        self.playback_controls_comp.update(delta_time)
+
+        # Update team radio with current replay time
+        if self.frames and self.n_frames > 0:
+            idx = min(int(self.frame_index), self.n_frames - 1)
+            current_time = self.frames[idx].get("t", 0)
+            self.team_radio_comp.update(current_time, delta_time)
+
         if self.paused:
             return
-            
+
         self.frame_index += delta_time * FPS * self.playback_speed
         if self.frame_index >= self.n_frames:
             self.frame_index = float(self.n_frames - 1)
@@ -604,6 +654,13 @@ class F1RaceReplayWindow(arcade.Window):
             self.race_info_comp.toggle_round() # toggle round number
         elif symbol == arcade.key.H:
             self.help_overlay.visible = not self.help_overlay.visible
+        # New component toggles
+        elif symbol == arcade.key.P:
+            self.championship_comp.toggle_visibility()  # toggle championship standings
+        elif symbol == arcade.key.X:
+            # Toggle driver comparison mode (needs two drivers selected)
+            if self.selected_driver:
+                self.driver_comparison_comp.toggle_visibility()
 
     def on_mouse_press(self, x: float, y: float, button: int, modifiers: int):
         if self.loading or not self.frames:
@@ -623,7 +680,17 @@ class F1RaceReplayWindow(arcade.Window):
             return
         if self.leaderboard_comp.on_mouse_press(self, x, y, button, modifiers):
             return
-        
+        if self.legend_comp.on_mouse_press(self, x, y, button, modifiers):
+            return
+
+        # New component mouse handlers
+        if self.driver_comparison_comp.on_mouse_press(self, x, y, button, modifiers):
+            return
+        if self.team_radio_comp.on_mouse_press(self, x, y, button, modifiers):
+            return
+        if self.playback_controls_comp.on_mouse_press(self, x, y, button, modifiers):
+            return
+
         # Default: check if any driver was clicked on the racetrack
         idx = min(int(self.frame_index), self.n_frames - 1)
         frame = self.frames[idx]
@@ -684,3 +751,4 @@ class F1RaceReplayWindow(arcade.Window):
         """Handle mouse motion for hover effects on progress bar and controls."""
         self.progress_bar_comp.on_mouse_motion(self, x, y, dx, dy)
         self.race_controls_comp.on_mouse_motion(self, x, y, dx, dy)
+        self.playback_controls_comp.on_mouse_motion(self, x, y, dx, dy)
