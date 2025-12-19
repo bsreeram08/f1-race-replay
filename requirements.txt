@@ -5,3 +5,7 @@ numpy
 arcade
 pyglet
 questionary
+
+# Web UI (NiceGUI)
+nicegui>=1.4.0
+plotly>=5.18.0
