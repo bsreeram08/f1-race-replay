@@ -1,10 +1,20 @@
 # F1 Race Replay 🏎️ 🏁
 
+This project is forked from the original repository: [IAmTomShaw/f1-race-replay](https://github.com/IAmTomShaw/f1-race-replay) (`git@github.com:IAmTomShaw/f1-race-replay.git`).
+
 A Python application for visualizing Formula 1 race telemetry and replaying race events with interactive controls and a graphical interface.
 
 ![Race Replay Preview](./resources/preview.png)
 
-## Features
+## New Features in this Fork
+
+- **macOS Application Support:** Bundle the application into a standalone `.app` and `.zip` for easy sharing. See [MAC_APP_GUIDE.md](./MAC_APP_GUIDE.md) for details.
+- **Automated Build Script:** Use `./create_app.sh` to package, fix dependency issues, and ad-hoc sign the app for macOS security policies.
+- **Improved Distribution:** Generates a ready-to-share `.zip` file with built-in Gatekeeper bypass instructions.
+- **UI Responsiveness:** Improved window resizing and mouse interaction handling.
+- **Enhanced Stability:** Fixed several crashes related to telemetry data loading and rendering.
+
+## Original Features
 
 - **Race Replay Visualization:** Watch the race unfold with real-time driver positions on a rendered track.
 - **Leaderboard:** See live driver positions and current tyre compounds.
@@ -12,7 +22,8 @@ A Python application for visualizing Formula 1 race telemetry and replaying race
 - **Driver Status:** Drivers who retire or go out are marked as "OUT" on the leaderboard.
 - **Interactive Controls:** Pause, rewind, fast forward, and adjust playback speed using on-screen buttons or keyboard shortcuts.
 - **Legend:** On-screen legend explains all controls.
-- **Driver Telemetry Insights:** View speed, gear, DRS status, and current lap for selected drivers when selected on the leaderboard.
+- **Driver Telemetry Insights:** View speed, gear, DRS status, and current lap for selected drivers.
+- **Driver Name on Track:** When a driver is selected on the leaderboard their name will appear on the track.
 
 ## Controls
 
@@ -92,11 +103,11 @@ f1-race-replay/
 │   └── preview.png           # Race replay preview image
 ├── src/
 │   ├── f1_data.py            # Telemetry loading, processing, and frame generation
-│   ├── arcade_replay.py      # Visualization and UI logic
-│   └── ui_components.py      # UI components like buttons and leaderboard
+│   ├── arcade_replay.py      # Entry point for the arcade replay
+│   ├── ui_components.py      # UI components like buttons and leaderboard
 │   ├── interfaces/
-│   │   └── qualifying.py     # Qualifying session interface and telemetry visualization
-│   │   └── race_replay.py    # Race replay interface and telemetry visualization
+│   │   ├── qualifying.py     # Qualifying session interface and telemetry visualization
+│   │   └── race_replay.py    # Race replay visualization and UI logic
 │   └── lib/
 │       └── tyres.py          # Type definitions for telemetry data structures
 │       └── time.py           # Time formatting utilities

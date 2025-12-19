@@ -14,15 +14,181 @@ from src.lib.time import parse_time_string, format_time
 import pandas as pd
 
 def enable_cache():
-    # Check if cache folder exists
-    if not os.path.exists('.fastf1-cache'):
-        os.makedirs('.fastf1-cache')
+    # Use ~/.fastf1-cache as a standard location across dev and bundled app
+    cache_dir = os.path.expanduser('~/.fastf1-cache')
+    if not os.path.exists(cache_dir):
+        try:
+            os.makedirs(cache_dir)
+        except Exception as e:
+            print(f"Warning: Could not create cache directory at {cache_dir}: {e}")
+            # Fallback to local if possible
+            cache_dir = '.fastf1-cache'
+            if not os.path.exists(cache_dir):
+                os.makedirs(cache_dir, exist_ok=True)
 
-    # Enable local cache
-    fastf1.Cache.enable_cache('.fastf1-cache')
+    # Enable cache
+    fastf1.Cache.enable_cache(cache_dir)
 
 FPS = 25
 DT = 1 / FPS
+
+# Championship points constants
+RACE_POINTS = {
+    1: 25, 2: 18, 3: 15, 4: 12, 5: 10,
+    6: 8, 7: 6, 8: 4, 9: 2, 10: 1
+}
+
+SPRINT_POINTS = {
+    1: 8, 2: 7, 3: 6, 4: 5,
+    5: 4, 6: 3, 7: 2, 8: 1
+}
+
+FASTEST_LAP_BONUS = 1
+
+def is_fastest_lap_point_eligible(position, session_type, year):
+    """
+    Determine if a driver is eligible for the fastest lap bonus point.
+
+    Args:
+        position: Finishing position (1-20)
+        session_type: 'R' for Race, 'S' for Sprint
+        year: Season year
+
+    Returns:
+        Boolean indicating eligibility for fastest lap point
+    """
+    # Fastest lap point only awarded in races (not sprints)
+    if session_type != 'R':
+        return False
+
+    # Driver must finish in top 10
+    if position > 10:
+        return False
+
+    # Fastest lap point introduced in 2019
+    if year is not None and year < 2019:
+        return False
+
+    return True
+
+def calculate_points_for_position(position, session_type='R', has_fastest_lap=False, year=None):
+    """
+    Calculate championship points for a given position.
+
+    Args:
+        position: Race/sprint finishing position (1-20)
+        session_type: 'R' for Race, 'S' for Sprint
+        has_fastest_lap: Whether driver has fastest lap
+        year: Season year (fastest lap point only awarded from 2019 onwards)
+
+    Returns:
+        Integer points value
+    """
+    points = 0
+
+    if session_type == 'S':
+        # Sprint race: P1-P8 score points
+        points = SPRINT_POINTS.get(position, 0)
+    else:
+        # Grand Prix: P1-P10 score points
+        points = RACE_POINTS.get(position, 0)
+
+        # Award fastest lap bonus if eligible
+        if has_fastest_lap and is_fastest_lap_point_eligible(position, session_type, year):
+            points += FASTEST_LAP_BONUS
+
+    return points
+
+
+def get_championship_standings(year, round_number, session_type='R'):
+    """
+    Fetch championship standings before the current session.
+
+    Args:
+        year: Season year
+        round_number: Round number
+        session_type: 'R' for Race, 'S' for Sprint
+
+    Returns:
+        List of dicts with 'driver_code', 'points', 'position'
+    """
+    # Use Ergast (via FastF1) to get standings after PREVIOUS round
+    # Note: FastF1 v3.x uses ergast module
+    import fastf1.ergast
+    
+    standings = []
+    
+    # Round number is 1-indexed. We want standings AFTER round_number - 1.
+    # If round_number is 1, standings are all 0.
+    if round_number <= 1:
+        # We still want the list of drivers for this year to initialize with 0 points
+        # But easier to just return empty or fetch current session results and set to 0
+        pass
+
+    try:
+        # Ergast API for standings: /api/f1/2023/1/driverStandings
+        # Fetching for round_number - 1
+        r = fastf1.ergast.Ergast()
+        # For the very first round of a season, standings are null/empty
+        if round_number > 1:
+            standings_data = r.get_driver_standings(season=year, round=round_number-1)
+            if not standings_data.content.empty:
+                for _, row in standings_data.content[0].iterrows():
+                    standings.append({
+                        'driver_code': row['driverCode'],
+                        'points': float(row['points']),
+                        'position': int(row['position'])
+                    })
+        
+        # Special case: if we are in a Sprint session (usually part of the SAME round),
+        # we might need to adjust or ensure we are getting the right "pre-session" points.
+        # But generally round_number-1 is correct for the start of the weekend.
+        
+    except Exception as e:
+        print(f"Warning: Could not fetch championship standings: {e}")
+        
+def process_race_control_messages(session, global_t_min):
+    """
+    Extract race control messages from session & correct time data for alignment with replay timeline
+    """
+    race_control_messages = []
+    
+    # FastF1 v3.x uses session.t0_date for absolute time reference
+    t0_date = getattr(session, 't0_date', None)
+
+    if not hasattr(session, 'race_control_messages') or session.race_control_messages is None:
+        return []
+
+    rcm = session.race_control_messages
+
+    # Sort chronologically
+    sort_col = 'SessionTime' if 'SessionTime' in rcm.columns else 'Time'
+    if sort_col in rcm.columns:
+        rcm = rcm.sort_values(by=sort_col)
+
+    for _, row in rcm.iterrows():
+        try:
+            seconds = None
+            if 'SessionTime' in row and not pd.isna(row['SessionTime']):
+                seconds = row['SessionTime'].total_seconds()
+            elif 'Time' in row and not pd.isna(row['Time']) and t0_date is not None:
+                seconds = (row['Time'] - t0_date).total_seconds()
+
+            if seconds is None: continue
+
+            # Correction based on the start time of the replay
+            msg_time = seconds - global_t_min
+
+            race_control_messages.append({
+                'time': msg_time,
+                'category': str(row.get('Category', 'RC')),
+                'message': str(row['Message']),
+                'flag': row.get('Flag', None)
+            })
+        except Exception:
+            pass
+
+    return race_control_messages
 
 def _process_single_driver(args):
     """Process telemetry data for a single driver - must be top-level for multiprocessing"""
@@ -48,8 +214,12 @@ def _process_single_driver(args):
     drs_all = []
     throttle_all = []
     brake_all = []
+    last_lap_times_sec = []  # Array for storing the last completed lap time in seconds
 
     total_dist_so_far = 0.0
+
+    # Initialize previous lap time to -1.0 (indicating no previous lap yet)
+    previous_lap_time = -1.0
 
     # iterate laps in order
     for _, lap in laps_driver.iterlaps():
@@ -88,23 +258,34 @@ def _process_single_driver(args):
         throttle_all.append(throttle_lap)
         brake_all.append(brake_lap)
 
+        # Store the *previous* lap's time for the duration of *this* lap
+        last_lap_times_sec.append(np.full_like(t_lap, previous_lap_time))
+
+        # Update previous_lap_time for the next loop iteration
+        if pd.notna(lap['LapTime']):
+             previous_lap_time = lap['LapTime'].total_seconds()
+        
+        # Update total distance for next lap calculation
+        if len(d_lap) > 0:
+            total_dist_so_far = race_d_lap[-1]
+
     if not t_all:
         return None
 
     # Concatenate all arrays at once for better performance
     all_arrays = [t_all, x_all, y_all, race_dist_all, rel_dist_all, 
-                  lap_numbers, tyre_compounds, speed_all, gear_all, drs_all]
+                  lap_numbers, tyre_compounds, speed_all, gear_all, drs_all, last_lap_times_sec]
     
     t_all, x_all, y_all, race_dist_all, rel_dist_all, lap_numbers, \
-    tyre_compounds, speed_all, gear_all, drs_all = [np.concatenate(arr) for arr in all_arrays]
+    tyre_compounds, speed_all, gear_all, drs_all, last_lap_times_sec = [np.concatenate(arr) for arr in all_arrays]
 
     # Sort all arrays by time in one operation
     order = np.argsort(t_all)
     all_data = [t_all, x_all, y_all, race_dist_all, rel_dist_all, 
-                lap_numbers, tyre_compounds, speed_all, gear_all, drs_all]
+                lap_numbers, tyre_compounds, speed_all, gear_all, drs_all, last_lap_times_sec]
     
     t_all, x_all, y_all, race_dist_all, rel_dist_all, lap_numbers, \
-    tyre_compounds, speed_all, gear_all, drs_all = [arr[order] for arr in all_data]
+    tyre_compounds, speed_all, gear_all, drs_all, last_lap_times_sec = [arr[order] for arr in all_data]
 
     throttle_all = np.concatenate(throttle_all)[order]
     brake_all = np.concatenate(brake_all)[order]
@@ -126,17 +307,40 @@ def _process_single_driver(args):
             "drs": drs_all,
             "throttle": throttle_all,
             "brake": brake_all,
+            "last_lap_time": last_lap_times_sec,
         },
         "t_min": t_all.min(),
         "t_max": t_all.max(),
         "max_lap": driver_max_lap
     }
 
+
 def load_session(year, round_number, session_type='R'):
     # session_type: 'R' (Race), 'S' (Sprint) etc.
     session = fastf1.get_session(year, round_number, session_type)
-    session.load(telemetry=True, weather=True)
+    session.load(telemetry=True, weather=True, messages=True)
     return session
+
+def load_session_minimal(year, round_number, session_type='R'):
+    """Loads session metadata, results, and laps without full telemetry."""
+    import fastf1
+    session = fastf1.get_session(int(year), int(round_number), session_type)
+    session.load(telemetry=False, weather=False, messages=True)
+    return session
+
+def get_track_layout_telemetry(session):
+    """Fetches telemetry for just one lap to build the track layout quickly."""
+    try:
+        session.load(telemetry=True)
+        if len(session.laps) == 0:
+            return None
+        fastest_lap = session.laps.pick_fastest()
+        if fastest_lap is None:
+            return None
+        return fastest_lap.get_telemetry()
+    except Exception as e:
+        print(f"Error getting track layout telemetry: {e}")
+        return None
 
 # The following functions require a loaded session object
 
@@ -150,6 +354,15 @@ def get_driver_colors(session):
         rgb = tuple(int(hex_color[i:i+2], 16) for i in (0, 2, 4))
         rgb_colors[driver] = rgb
     return rgb_colors
+
+def get_driver_teams(session):
+    team_mapping = {}
+    for driver_i in session.drivers:
+        driver = session.get_driver(driver_i)
+        driver_abbre = driver["Abbreviation"]
+        team_name = driver["TeamName"]
+        team_mapping[driver_abbre] = team_name
+    return team_mapping
 
 def get_circuit_rotation(session):
     circuit = session.get_circuit_info()
@@ -169,9 +382,11 @@ def get_race_telemetry(session, session_type='R'):
                 print(f"Loaded precomputed {cache_suffix} telemetry data.")
                 print("The replay should begin in a new window shortly!")
                 return frames
-    except FileNotFoundError:
+    except (FileNotFoundError, EOFError, IndexError, KeyError):
         pass  # Need to compute from scratch
 
+    # Ensure session data is loaded before processing
+    session.load(telemetry=True, weather=True, messages=True)
 
     drivers = session.drivers
 
@@ -242,12 +457,14 @@ def get_race_telemetry(session, session_type='R'):
             data["drs"][order],
             data["throttle"][order],
             data["brake"][order],
+            data["last_lap_time"][order],
         ]
-        
+
         resampled = [np.interp(timeline, t_sorted, arr) for arr in arrays_to_resample]
         x_resampled, y_resampled, dist_resampled, rel_dist_resampled, lap_resampled, \
-        tyre_resampled, speed_resampled, gear_resampled, drs_resampled, throttle_resampled, brake_resampled = resampled
- 
+        tyre_resampled, speed_resampled, gear_resampled, drs_resampled, throttle_resampled, \
+        brake_resampled, last_lap_time_resampled = resampled
+
         resampled_data[code] = {
             "t": timeline,
             "x": x_resampled,
@@ -260,7 +477,8 @@ def get_race_telemetry(session, session_type='R'):
             "gear": gear_resampled,
             "drs": drs_resampled,
             "throttle": throttle_resampled,
-            "brake": brake_resampled
+            "brake": brake_resampled,
+            "last_lap_time_sec": last_lap_time_resampled
         }
 
     # 4. Incorporate track status data into the timeline (for safety car, VSC, etc.)
@@ -286,7 +504,10 @@ def get_race_telemetry(session, session_type='R'):
             'end_time': end_time, 
         })
 
-    # 4.1. Resample weather data onto the same timeline for playback
+    # 4.1 Process race control messages
+    race_control_messages = process_race_control_messages(session, global_t_min)
+
+    # 4.2. Resample weather data onto the same timeline for playback
     weather_resampled = None
     weather_df = getattr(session, "weather_data", None)
     if weather_df is not None and not weather_df.empty:
@@ -336,6 +557,10 @@ def get_race_telemetry(session, session_type='R'):
         snapshot = []
         for code in driver_codes:
             d = driver_arrays[code]
+            # Get the lap time in seconds
+            last_lap_time_sec = float(d["last_lap_time_sec"][i])
+            last_lap_time_sec = last_lap_time_sec if last_lap_time_sec > 0 else None
+            
             snapshot.append({
                 "code": code,
                 "dist": float(d["dist"][i]),
@@ -349,6 +574,7 @@ def get_race_telemetry(session, session_type='R'):
                 "drs": int(d['drs'][i]),
                 "throttle": float(d['throttle'][i]),
                 "brake": float(d['brake'][i]),
+                "last_lap_time_sec": last_lap_time_sec,
             })
 
         # If for some reason we have no drivers at this instant
@@ -370,6 +596,35 @@ def get_race_telemetry(session, session_type='R'):
         for idx, car in enumerate(snapshot):
             code = car["code"]
             position = idx + 1
+            
+            # Format Last Lap Time
+            last_lap_time_str = format_time(car["last_lap_time_sec"]) if car["last_lap_time_sec"] is not None else "---"
+
+            # Interval/Gap Calculation (Time based)
+            interval_str = "---"
+            if idx == 0:
+                interval_str = "Interval" 
+            else:
+                # Get the car immediately ahead
+                car_ahead = snapshot[idx-1]
+                code_ahead = car_ahead["code"]
+                
+                # To find the time gap, we need to find "at what time was the car ahead at the current driver's distance?"
+                ahead_dist_history = resampled_data[code_ahead]["dist"]
+                current_car_dist = car["dist"]
+                
+                # Find the time index where ahead_dist_history matches current_car_dist
+                t_ahead_was_here = np.interp(current_car_dist, ahead_dist_history, timeline)
+                
+                # The gap is the difference between current time and that time
+                gap_sec = t - t_ahead_was_here
+                
+                if gap_sec > 0:
+                    interval_str = f"+{gap_sec:.1f}s"
+                elif gap_sec > -5.0 and gap_sec <= 0:
+                     interval_str = "+0.0s"
+                else:
+                     interval_str = ""
 
             # include speed, gear, drs_active in frame driver dict
             frame_data[code] = {
@@ -385,6 +640,8 @@ def get_race_telemetry(session, session_type='R'):
                 "drs": car['drs'],
                 "throttle": car['throttle'],
                 "brake": car['brake'],
+                "last_lap_time_str": last_lap_time_str,
+                "interval_str": interval_str
             }
 
         weather_snapshot = {}
@@ -424,6 +681,7 @@ def get_race_telemetry(session, session_type='R'):
             "frames": frames,
             "driver_colors": get_driver_colors(session),
             "track_statuses": formatted_track_statuses,
+            "race_control_messages": race_control_messages,
             "total_laps": int(max_lap_number),
         }, f, protocol=pickle.HIGHEST_PROTOCOL)
 
@@ -433,6 +691,7 @@ def get_race_telemetry(session, session_type='R'):
         "frames": frames,
         "driver_colors": get_driver_colors(session),
         "track_statuses": formatted_track_statuses,
+        "race_control_messages": race_control_messages,
         "total_laps": int(max_lap_number),
     }
 
@@ -783,6 +1042,9 @@ def get_quali_telemetry(session, session_type='Q'):
     except FileNotFoundError:
         pass  # Need to compute from scratch
 
+    # Ensure session data is loaded before processing
+    session.load(telemetry=True, weather=True)
+
     qualifying_results = get_qualifying_results(session)
 
     telemetry_data = {}
@@ -859,3 +1121,45 @@ def list_sprints(year):
     else:
         for _, event in sprints.iterrows():
             print(f"{event['RoundNumber']}: {event['EventName']}")
+def get_available_years():
+    """Returns a list of available years for F1 data."""
+    import datetime
+    current_year = datetime.datetime.now().year
+    return list(range(current_year, 2017, -1))
+
+def get_session_summary(session):
+    """Returns a brief summary of the session results."""
+    import pandas as pd
+    try:
+        results = session.results
+        if results.empty:
+            return "No results available for this session."
+        
+        summary = f"\nSession Results: {session.event['EventName']} - {session.name}\n"
+        summary += "-" * 50 + "\n"
+        
+        # Get top 10
+        top_10 = results.head(10)
+        for _, row in top_10.iterrows():
+            pos = int(row['Position'])
+            driver = row['Abbreviation']
+            team = row['TeamName']
+            
+            # Format status
+            status = row['Status']
+            summary += f"{pos:2}. {driver:3} | {team:20} | {status}\n"
+            
+        return summary
+    except Exception as e:
+        return f"Could not generate summary: {e}"
+
+def get_event_list(year):
+    """Returns a list of tuples (RoundNumber, EventName) for a given year."""
+    import fastf1
+    enable_cache()
+    schedule = fastf1.get_event_schedule(year)
+    # Filter for actual races (EventFormat != 'testing')
+    schedule = schedule[schedule['EventFormat'] != 'testing']
+    # Filter out records where EventName is empty
+    schedule = schedule[schedule['EventName'].str.len() > 0]
+    return [(int(row['RoundNumber']), row['EventName']) for _, row in schedule.iterrows()]
