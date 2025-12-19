@@ -8,6 +8,7 @@ from src.arcade_replay import run_arcade_replay
 from src.interfaces.track_battle import run_track_battle
 from src.interfaces.qualifying import run_qualifying_replay
 import sys
+import multiprocessing
 
 
 def main(year=None, round_number=None, playback_speed=1, session_type='R'):
@@ -74,53 +75,74 @@ def main(year=None, round_number=None, playback_speed=1, session_type='R'):
         )
 
 if __name__ == "__main__":
-    # Interactive mode if no arguments provided
-    if len(sys.argv) == 1:
+    multiprocessing.freeze_support()
+    # Interactive mode if no arguments provided or --gui flag is present
+    if len(sys.argv) == 1 or "--gui" in sys.argv:
+        # If they provided some args but also --gui, we should probably still launch the GUI
+        # unless it's just a way to say "enable gui features". 
+        # But anyway, the user asked for "ask in UI" if no args.
+        
         try:
-            import questionary
-            print("\n🏎️  Welcome to F1 Race Replay! 🏎️\n")
-            
-            # Select Year
-            years = [str(y) for y in get_available_years()]
-            year_str = questionary.select(
-                "Select Year:",
-                choices=years,
-                style=questionary.Style([('pointer', 'fg:#ff0000 bold')])
-            ).ask()
-            if not year_str: sys.exit(0)
-            year = int(year_str)
-            
-            # Select Event
-            events = get_event_list(year)
-            event_choices = [f"Round {r}: {name}" for r, name in events]
-            selected_event_str = questionary.select(
-                "Select Event:",
-                choices=event_choices
-            ).ask()
-            if not selected_event_str: sys.exit(0)
-            round_number = int(selected_event_str.split(":")[0].replace("Round ", ""))
-            
-            # Select Session Type
-            session_choices = [
-                questionary.Choice("Race", "R"),
-                questionary.Choice("Qualifying", "Q"),
-                questionary.Choice("Sprint", "S"),
-                questionary.Choice("Sprint Qualifying", "SQ")
-            ]
-            session_type = questionary.select(
-                "Select Session:",
-                choices=session_choices
-            ).ask()
-            if not session_type: sys.exit(0)
-            
-            main(year, round_number, 1, session_type=session_type)
+            from src.interfaces.launcher import run_launcher
+            year, round_number, session_type = run_launcher()
+            if year and round_number and session_type:
+                main(year, round_number, 1, session_type=session_type)
             sys.exit(0)
-        except ImportError:
-            print("Error: 'questionary' package not found. Run 'pip install questionary' or use CLI arguments.")
-            sys.exit(1)
         except Exception as e:
-            print(f"An error occurred: {e}")
-            sys.exit(1)
+            # If they actually wanted the CLI or if GUI failed
+            if "--gui" in sys.argv and len(sys.argv) == 2:
+                 print(f"GUI Launcher failed to start: {e}")
+            
+            try:
+                import questionary
+                # Only show the welcome message if we are truly interactive
+                if sys.stdin.isatty():
+                    print("\n🏎️  Welcome to F1 Race Replay! 🏎️\n")
+                    
+                    # Select Year
+                    years = [str(y) for y in get_available_years()]
+                    year_str = questionary.select(
+                        "Select Year:",
+                        choices=years,
+                        style=questionary.Style([('pointer', 'fg:#ff0000 bold')])
+                    ).ask()
+                    if not year_str: sys.exit(0)
+                    year = int(year_str)
+                    
+                    # Select Event
+                    events = get_event_list(year)
+                    event_choices = [f"Round {r}: {name}" for r, name in events]
+                    selected_event_str = questionary.select(
+                        "Select Event:",
+                        choices=event_choices
+                    ).ask()
+                    if not selected_event_str: sys.exit(0)
+                    round_number = int(selected_event_str.split(":")[0].replace("Round ", ""))
+                    
+                    # Select Session Type
+                    session_choices = [
+                        questionary.Choice("Race", "R"),
+                        questionary.Choice("Qualifying", "Q"),
+                        questionary.Choice("Sprint", "S"),
+                        questionary.Choice("Sprint Qualifying", "SQ")
+                    ]
+                    session_type = questionary.select(
+                        "Select Session:",
+                        choices=session_choices
+                    ).ask()
+                    if not session_type: sys.exit(0)
+                    
+                    main(year, round_number, 1, session_type=session_type)
+                    sys.exit(0)
+                else:
+                    print(f"Error: GUI failed and no interactive terminal detected: {e}")
+                    sys.exit(1)
+            except Exception as cli_e:
+                if len(sys.argv) == 1:
+                    print(f"An error occurred: {cli_e}")
+                # if they had args, we might want to continue to arg parsing
+                if len(sys.argv) == 1:
+                    sys.exit(1)
 
     # Argument parsing
     year = int(sys.argv[sys.argv.index("--year") + 1]) if "--year" in sys.argv else 2025

@@ -14,12 +14,20 @@ from src.lib.time import parse_time_string, format_time
 import pandas as pd
 
 def enable_cache():
-    # Check if cache folder exists
-    if not os.path.exists('.fastf1-cache'):
-        os.makedirs('.fastf1-cache')
+    # Use ~/.fastf1-cache as a standard location across dev and bundled app
+    cache_dir = os.path.expanduser('~/.fastf1-cache')
+    if not os.path.exists(cache_dir):
+        try:
+            os.makedirs(cache_dir)
+        except Exception as e:
+            print(f"Warning: Could not create cache directory at {cache_dir}: {e}")
+            # Fallback to local if possible
+            cache_dir = '.fastf1-cache'
+            if not os.path.exists(cache_dir):
+                os.makedirs(cache_dir, exist_ok=True)
 
-    # Enable local cache
-    fastf1.Cache.enable_cache('.fastf1-cache')
+    # Enable cache
+    fastf1.Cache.enable_cache(cache_dir)
 
 FPS = 25
 DT = 1 / FPS
@@ -206,6 +214,7 @@ def _process_single_driver(args):
     drs_all = []
     throttle_all = []
     brake_all = []
+    steering_all = []
     last_lap_times_sec = [] # New: Array for storing the last completed lap time in seconds
 
     total_dist_so_far = 0.0
@@ -233,6 +242,7 @@ def _process_single_driver(args):
         drs_lap = lap_tel["DRS"].to_numpy()
         throttle_lap = lap_tel["Throttle"].to_numpy()
         brake_lap = lap_tel["Brake"].to_numpy().astype(float)
+        steering_lap = lap_tel["SteeringWhlAngle"].to_numpy() if "SteeringWhlAngle" in lap_tel else np.zeros_like(throttle_lap)
 
         # race distance = distance before this lap + distance within this lap
         race_d_lap = total_dist_so_far + d_lap
@@ -249,6 +259,7 @@ def _process_single_driver(args):
         drs_all.append(drs_lap)
         throttle_all.append(throttle_lap)
         brake_all.append(brake_lap)
+        steering_all.append(steering_lap)
         
         # Store the *previous* lap's time for the duration of *this* lap
         last_lap_times_sec.append(np.full_like(t_lap, previous_lap_time))
@@ -281,6 +292,7 @@ def _process_single_driver(args):
 
     throttle_all = np.concatenate(throttle_all)[order]
     brake_all = np.concatenate(brake_all)[order]
+    steering_all = np.concatenate(steering_all)[order]
 
     print(f"Completed telemetry for driver: {driver_code}")
     
@@ -299,6 +311,7 @@ def _process_single_driver(args):
             "drs": drs_all,
             "throttle": throttle_all,
             "brake": brake_all,
+            "steering": steering_all,
             "last_lap_time": last_lap_times_sec,
         },
         "t_min": t_all.min(),
@@ -371,10 +384,24 @@ def get_race_telemetry(session, session_type='R'):
         if "--refresh-data" not in sys.argv:
             with open(f"computed_data/{event_name}_{cache_suffix}_telemetry.pkl", "rb") as f:
                 frames = pickle.load(f)
+                # Validation: Check if the first available frame/driver has 'steering' data
+                # frames is a list of frame dictionaries, or cached raw data? 
+                # Wait, frames is the final list of per-timestamp snapshots.
+                # Let's check the first frame's first driver
+                if frames and len(frames) > 0:
+                    first_frame = frames[0]
+                    # first_frame is a list of car dicts? No, logic below says frames[i] is a snapshot list
+                    # Wait, look at line 551 "frames = []" ... "frames.append(snapshot)"
+                    # snapshot is a list of dicts.
+                    if len(first_frame) > 0:
+                         if "steering" not in first_frame[0]:
+                             print("Cached data is missing 'steering' telemetry. Recomputing...")
+                             raise FileNotFoundError # Trigger recompute
+                
                 print(f"Loaded precomputed {cache_suffix} telemetry data.")
                 print("The replay should begin in a new window shortly!")
                 return frames
-    except FileNotFoundError:
+    except (FileNotFoundError, EOFError, IndexError, KeyError):
         pass  # Need to compute from scratch
 
     # Ensure session data is loaded before processing
@@ -449,12 +476,14 @@ def get_race_telemetry(session, session_type='R'):
             data["drs"][order],
             data["throttle"][order],
             data["brake"][order],
+            data["steering"][order],
             data["last_lap_time"][order],
         ]
         
         resampled = [np.interp(timeline, t_sorted, arr) for arr in arrays_to_resample]
         x_resampled, y_resampled, dist_resampled, rel_dist_resampled, lap_resampled, \
-        tyre_resampled, speed_resampled, gear_resampled, drs_resampled, throttle_resampled, brake_resampled, last_lap_time_resampled = resampled
+        tyre_resampled, speed_resampled, gear_resampled, drs_resampled, throttle_resampled, \
+        brake_resampled, steering_resampled, last_lap_time_resampled = resampled
  
         resampled_data[code] = {
             "t": timeline,
@@ -469,6 +498,7 @@ def get_race_telemetry(session, session_type='R'):
             "drs": drs_resampled,
             "throttle": throttle_resampled,
             "brake": brake_resampled,
+            "steering": steering_resampled,
             "last_lap_time_sec": last_lap_time_resampled
         }
 
@@ -565,6 +595,7 @@ def get_race_telemetry(session, session_type='R'):
                 "drs": int(d['drs'][i]),
                 "throttle": float(d['throttle'][i]),
                 "brake": float(d['brake'][i]),
+                "steering": float(d['steering'][i]),
                 "last_lap_time_sec": last_lap_time_sec,
             })
 

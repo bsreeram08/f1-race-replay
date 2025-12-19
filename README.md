@@ -1,10 +1,20 @@
 # F1 Race Replay 🏎️ 🏁
 
+This project is forked from the original repository: [IAmTomShaw/f1-race-replay](https://github.com/IAmTomShaw/f1-race-replay) (`git@github.com:IAmTomShaw/f1-race-replay.git`).
+
 A Python application for visualizing Formula 1 race telemetry and replaying race events with interactive controls and a graphical interface.
 
 ![Race Replay Preview](./resources/preview.png)
 
-## Features
+## New Features in this Fork
+
+- **macOS Application Support:** Bundle the application into a standalone `.app` and `.zip` for easy sharing. See [MAC_APP_GUIDE.md](./MAC_APP_GUIDE.md) for details.
+- **Automated Build Script:** Use `./create_app.sh` to package, fix dependency issues, and ad-hoc sign the app for macOS security policies.
+- **Improved Distribution:** Generates a ready-to-share `.zip` file with built-in Gatekeeper bypass instructions.
+- **UI Responsiveness:** Improved window resizing and mouse interaction handling.
+- **Enhanced Stability:** Fixed several crashes related to telemetry data loading and rendering.
+
+## Original Features
 
 - **Race Replay Visualization:** Watch the race unfold with real-time driver positions on a rendered track.
 - **Leaderboard:** See live driver positions and current tyre compounds.

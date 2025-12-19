@@ -4,6 +4,7 @@ from typing import Sequence, Optional, Tuple
 from src.lib.time import format_time
 import numpy as np
 import os
+from src.lib.path_utils import get_resource_path
 
 def _format_wind_direction(degrees: Optional[float]) -> str:
   if degrees is None:
@@ -27,7 +28,7 @@ class LegendComponent(BaseComponent):
         self.y = y
         self._control_icons_textures = {}
         # Load control icons from images/icons folder (all files)
-        icons_folder = os.path.join("images", "controls")
+        icons_folder = get_resource_path(os.path.join("images", "controls"))
         if os.path.exists(icons_folder):
             for filename in os.listdir(icons_folder):
                 if filename.lower().endswith(('.png', '.jpg', '.jpeg')):
@@ -63,7 +64,7 @@ class WeatherComponent(BaseComponent):
         self.info = None
         self._weather_icon_textures = {}
         # Load weather icons from images/weather folder (all files)
-        weather_folder = os.path.join("images", "weather")
+        weather_folder = get_resource_path(os.path.join("images", "weather"))
         if os.path.exists(weather_folder):
             for filename in os.listdir(weather_folder):
                 if filename.lower().endswith(('.png', '.jpg', '.jpeg')):
@@ -127,7 +128,7 @@ class LeaderboardComponent(BaseComponent):
         self.row_height = 25
         self._tyre_textures = {}
         # Import the tyre textures from the images/tyres folder (all files)
-        tyres_folder = os.path.join("images", "tyres")
+        tyres_folder = get_resource_path(os.path.join("images", "tyres"))
         if os.path.exists(tyres_folder):
             for filename in os.listdir(tyres_folder):
                 if filename.lower().endswith(('.png', '.jpg', '.jpeg')):
@@ -156,7 +157,7 @@ class LeaderboardComponent(BaseComponent):
         lap_time_x = self.x + self.width - 125
         interval_x = self.x + self.width - 45
 
-        arcade.Text("LAST LAP", lap_time_x, header_y, header_text_color, 9, anchor_x="right", anchor_y="center").draw()
+        arcade.Text("LAST LAP", lap_time_x - 10, header_y, header_text_color, 9, anchor_x="right", anchor_y="center").draw()
         arcade.Text("INTERVAL", interval_x, header_y, header_text_color, 9, anchor_x="right", anchor_y="center").draw()
         # --- END NEW HEADER ROW ---
 
@@ -718,7 +719,7 @@ class DriverInfoComponent(BaseComponent):
         driver_pos = frame["drivers"][code]
 
         box_width = self.width
-        box_height = 160
+        box_height = 200 # Increased height for steering
 
         center_x = self.left + box_width / 2
 
@@ -797,10 +798,31 @@ class DriverInfoComponent(BaseComponent):
         arcade.draw_rect_filled(arcade.XYWH(drs_box_x, cursor_y, drs_box_w, drs_box_h), bg_drs_color)
         arcade.Text(drs_str, drs_box_x, cursor_y, drs_color, 11, anchor_x="center", anchor_y="center", bold=True).draw()
         
-        cursor_y -= (row_gap + 5)
+        cursor_y -= (row_gap + 10)
+
+        # (D) Steering Wheel Angle
+        steering = driver_pos.get('steering', 0)
+        # Steering is typically degrees. F1 steering lock is roughly 220 degrees one way.
+        steer_ratio = max(-1.0, min(1.0, steering / 220.0))
+        
+        steer_bar_w = 120
+        steer_bar_h = 6
+        steer_x = left + 15 + steer_bar_w/2
+        
+        # Background bar
+        arcade.draw_rect_filled(arcade.XYWH(steer_x, cursor_y, steer_bar_w, steer_bar_h), (60, 60, 60))
+        # Center marker
+        arcade.draw_rect_filled(arcade.XYWH(steer_x, cursor_y, 2, steer_bar_h + 4), arcade.color.WHITE)
+        
+        # Indicator
+        ind_x = steer_x + (steer_ratio * (steer_bar_w / 2))
+        arcade.draw_circle_filled(ind_x, cursor_y, 6, arcade.color.GOLD)
+        
+        arcade.Text("STEERING", left + 15, cursor_y - 15, arcade.color.LIGHT_GRAY, 8, anchor_x="left").draw()
+        arcade.Text(f"{steering:+.0f}°", left + 15 + steer_bar_w, cursor_y - 15, arcade.color.WHITE, 9, anchor_x="right").draw()
 
         # ---------------------------------------------------
-        # [4] vertical stick graph (right side)
+        # vertical stick graphs (right side)
         # ---------------------------------------------------
         throttle = driver_pos.get('throttle', 0)
         brake = driver_pos.get('brake', 0)
@@ -808,28 +830,26 @@ class DriverInfoComponent(BaseComponent):
         t_ratio = max(0.0, min(1.0, throttle / 100.0))
         b_ratio = max(0.0, min(1.0, (brake / 100.0) if brake > 1.0 else brake))
 
-        bar_width = 24
-        bar_max_height = 80
+        bar_width = 18 # Slimmer bars
+        bar_max_height = 100 # Taller bars
         bar_bottom_y = bottom + 35
 
-        right_section_center = right - 50
+        right_section_center = right - 40
 
-        # (D) Throttle Bar
-        th_x = right_section_center - 18
+        # Throttle Bar
+        th_x = right_section_center - 14
         bg_cy = bar_bottom_y + (bar_max_height / 2)
         arcade.draw_rect_filled(arcade.XYWH(th_x, bg_cy, bar_width, bar_max_height), (40, 40, 40))
         
         if t_ratio > 0:
             val_height = bar_max_height * t_ratio
             val_cy = bar_bottom_y + (val_height / 2)
-            # Add a subtle glow/outline to the bar
             arcade.draw_rect_filled(arcade.XYWH(th_x, val_cy, bar_width, val_height), arcade.color.GREEN)
         
-        arcade.Text(f"{throttle:.0f}%", th_x, bar_bottom_y + bar_max_height + 5, arcade.color.WHITE, 9, anchor_x="center").draw()
-        arcade.Text("THR", th_x, bar_bottom_y - 15, arcade.color.LIGHT_GRAY, 10, anchor_x="center").draw()
+        arcade.Text("T", th_x, bar_bottom_y - 15, arcade.color.GREEN, 10, bold=True, anchor_x="center").draw()
 
-        # (E) Brake Bar
-        br_x = right_section_center + 18
+        # Brake Bar
+        br_x = right_section_center + 14
         arcade.draw_rect_filled(arcade.XYWH(br_x, bg_cy, bar_width, bar_max_height), (40, 40, 40))
 
         if b_ratio > 0:
@@ -837,8 +857,7 @@ class DriverInfoComponent(BaseComponent):
             val_cy = bar_bottom_y + (val_height / 2)
             arcade.draw_rect_filled(arcade.XYWH(br_x, val_cy, bar_width, val_height), arcade.color.RED)
 
-        arcade.Text(f"{brake:.0f}%", br_x, bar_bottom_y + bar_max_height + 5, arcade.color.WHITE, 9, anchor_x="center").draw()
-        arcade.Text("BRK", br_x, bar_bottom_y - 15, arcade.color.LIGHT_GRAY, 10, anchor_x="center").draw()
+        arcade.Text("B", br_x, bar_bottom_y - 15, arcade.color.RED, 10, bold=True, anchor_x="center").draw()
 
     def _get_driver_color(self, window, code):
         return window.driver_colors.get(code, arcade.color.GRAY)
@@ -1717,11 +1736,13 @@ def plotDRSzones(example_lap):
         else:
             if drs_start is not None:
                 drs_end = i - 1
-                zone = {
-                    "start": {"x": x_val.iloc[drs_start], "y": y_val.iloc[drs_start], "index": drs_start},
-                    "end": {"x": x_val.iloc[drs_end], "y": y_val.iloc[drs_end], "index": drs_end}
-                }
-                drs_zones.append(zone)
+                # Handle edge case where index wraps or is out of bounds
+                if drs_end >= drs_start:
+                    zone = {
+                        "start": {"x": x_val.iloc[drs_start], "y": y_val.iloc[drs_start], "index": drs_start},
+                        "end": {"x": x_val.iloc[drs_end], "y": y_val.iloc[drs_end], "index": drs_end}
+                    }
+                    drs_zones.append(zone)
                 drs_start = None
     
     if drs_start is not None:
@@ -1821,8 +1842,27 @@ class RaceControlComponent(BaseComponent):
                 text_color = arcade.color.LIGHT_BLUE
 
             draw_y = start_y - (i * line_height)
-            arcade.Text(full_text, rc_x_center - (self.width / 2) + 10, draw_y,
-                        text_color, 11, anchor_x="left", anchor_y="top").draw()
+            # Split text if too long
+            max_len = 50
+            if len(full_text) > max_len:
+                words = full_text.split(' ')
+                lines = []
+                current_line = []
+                for word in words:
+                    if len(' '.join(current_line + [word])) <= max_len:
+                        current_line.append(word)
+                    else:
+                        lines.append(' '.join(current_line))
+                        current_line = [word]
+                if current_line:
+                    lines.append(' '.join(current_line))
+                
+                for j, line in enumerate(lines):
+                     arcade.Text(line.upper(), rc_x_center - (self.width / 2) + 10, draw_y - (j * line_height),
+                            text_color, 11, anchor_x="left", anchor_y="top").draw()
+            else:
+                arcade.Text(full_text.upper(), rc_x_center - (self.width / 2) + 10, draw_y,
+                            text_color, 11, anchor_x="left", anchor_y="top").draw()
 
     def on_mouse_press(self, window, x: float, y: float, button: int, modifiers: int) -> bool:
         btn_w, btn_h = 100, 35

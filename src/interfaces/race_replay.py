@@ -4,6 +4,7 @@ import arcade
 import threading
 import numpy as np
 from src.f1_data import FPS, get_race_telemetry, get_driver_teams
+from src.lib.path_utils import get_resource_path
 from src.ui_components import (
     LeaderboardComponent, 
     WeatherComponent, 
@@ -128,7 +129,7 @@ class F1RaceReplayWindow(arcade.Window):
         self.ty = 0
 
         # Load Background
-        bg_path = os.path.join("resources", "background.png")
+        bg_path = get_resource_path(os.path.join("resources", "background.png"))
         self.bg_texture = arcade.load_texture(bg_path) if os.path.exists(bg_path) else None
 
         arcade.set_background_color(arcade.color.BLACK)
