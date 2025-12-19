@@ -44,10 +44,10 @@ class LauncherView(arcade.View):
 
     def setup_year_ui(self):
         # Using label instead of text widget if possible, or just plain text
-        title = arcade.gui.UILabel(text="F1 RACE REPLAY", width=400, height=50, font_size=32, font_name="Kenney Future", color=arcade.color.RED_DEVIL, align="center")
+        title = arcade.gui.UILabel(text="F1 RACE REPLAY", width=400, height=50, font_size=32, font_name="Kenney Future", text_color=arcade.color.RED_DEVIL, align="center")
         self.v_box.add(title)
         
-        subtitle = arcade.gui.UILabel(text="SELECT SEASON", width=400, height=30, font_size=16, color=arcade.color.LIGHT_GRAY, align="center")
+        subtitle = arcade.gui.UILabel(text="SELECT SEASON", width=400, height=30, font_size=16, text_color=arcade.color.LIGHT_GRAY, align="center")
         self.v_box.add(subtitle)
 
         # Space
@@ -63,13 +63,13 @@ class LauncherView(arcade.View):
         self.add_box_to_manager()
 
     def setup_event_ui(self):
-        title = arcade.gui.UILabel(text=f"{self.selected_year} SEASON", width=400, height=40, font_size=24, color=arcade.color.RED_DEVIL, align="center")
+        title = arcade.gui.UILabel(text=f"{self.selected_year} SEASON", width=400, height=40, font_size=24, text_color=arcade.color.RED_DEVIL, align="center")
         self.v_box.add(title)
 
         if self.loading:
-            self.v_box.add(arcade.gui.UILabel(text="FETCHING EVENTS...", width=400, height=30, color=arcade.color.GOLD, align="center"))
+            self.v_box.add(arcade.gui.UILabel(text="FETCHING EVENTS...", width=400, height=30, text_color=arcade.color.GOLD, align="center"))
         elif self.error_message:
-            self.v_box.add(arcade.gui.UILabel(text=f"ERROR: {self.error_message}", width=400, height=30, color=arcade.color.RED, align="center"))
+            self.v_box.add(arcade.gui.UILabel(text=f"ERROR: {self.error_message}", width=400, height=30, text_color=arcade.color.RED, align="center"))
             back_btn = arcade.gui.UIFlatButton(text="GO BACK", width=200)
             back_btn.on_click = lambda e: self.transition_to("YEAR")
             self.v_box.add(back_btn)
@@ -94,7 +94,7 @@ class LauncherView(arcade.View):
         self.add_box_to_manager()
 
     def setup_session_ui(self):
-        title = arcade.gui.UILabel(text="SELECT SESSION", width=400, height=40, font_size=24, color=arcade.color.RED_DEVIL, align="center")
+        title = arcade.gui.UILabel(text="SELECT SESSION", width=400, height=40, font_size=24, text_color=arcade.color.RED_DEVIL, align="center")
         self.v_box.add(title)
         self.v_box.add(arcade.gui.UIDummy(width=400, height=20))
 
